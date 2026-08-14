@@ -1,1 +1,1 @@
-"""domain package — implemented in later phases (see docs/IMPLEMENTATION_PLAN.md)."""
+"""Domain logic: state machines, policy, eligibility, templates, safety."""

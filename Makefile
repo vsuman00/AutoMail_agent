@@ -29,3 +29,9 @@ typecheck:        ## mypy strict on app/
 
 migrate: db-up    ## apply database migrations
 	$(VENV)/bin/alembic upgrade head
+
+seed:             ## dev baseline: owner, identity, profile, claims, template
+	$(PY) scripts/seed_dev.py
+
+worker:           ## run the send worker (fake provider in dev)
+	$(PY) -m app.workers.runner --queue send

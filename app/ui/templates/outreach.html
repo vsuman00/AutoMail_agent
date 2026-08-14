@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Outreach <code>{{ o.id|string|truncate(8) }}</code> <span class="badge">{{ o.state }}</span></h1>
+<p><b>RFC Message-ID:</b> <code>{{ o.rfc_message_id }}</code><br>
+<b>Provider message:</b> {{ o.provider_message_id or '—' }}</p>
+<h2>Send attempts</h2>
+<table><tr><th>stage</th><th>result</th><th>error class</th><th>gate snapshot</th><th>at</th></tr>
+{% for a in attempts %}
+<tr><td>{{ a.stage }}</td><td>{{ a.result or '—' }}</td><td>{{ a.error_class or '—' }}</td>
+<td><code>{{ a.gate_snapshot }}</code></td><td>{{ a.created_at.strftime('%Y-%m-%d %H:%M') }}</td></tr>
+{% endfor %}
+</table>
+<h2>Audit chain ({{ chain|length }} events)</h2>
+<table><tr><th>when</th><th>actor</th><th>action</th><th>entity</th><th>detail</th></tr>
+{% for e in chain %}
+<tr><td>{{ e.created_at.strftime('%m-%d %H:%M:%S') }}</td><td>{{ e.actor }}</td>
+<td>{{ e.action }}</td><td>{{ e.entity_type }}</td><td><code>{{ e.detail }}</code></td></tr>
+{% endfor %}
+</table>
+{% endblock %}

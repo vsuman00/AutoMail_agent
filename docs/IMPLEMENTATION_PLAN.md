@@ -84,29 +84,35 @@ live `/api/healthz` smoke-tested. Remaining Phase-0 items are the three owner st
 **Goal:** import 10–25 rows → validate → deterministic template draft → human approval
 → fake send → full audit. No AI yet, no Gmail yet.
 
-- [ ] Schema migration 1: identity + contact + campaign + messaging core tables
-      (DATA_MODEL §1–§4 minus spreadsheet/queue extras).
-- [ ] CSV/XLSX import service: header validation, required columns, email
+- [x] Schema migration 1: identity + contact + campaign + messaging core tables
+      (migration 0002; 32 tables incl. `job`, `outbox_event`, `send_attempt`,
+      `policy_decision`, `audit_event`, `safety_control`, `rate_limit_bucket`).
+- [x] CSV/XLSX import service: header validation, required columns, email
       normalization (casefold, IDNA, plus-tag policy), row quarantine, provenance required.
-- [ ] Free validation (D22): syntax, disposable blocklist (vendored list), DNS MX
-      lookup via dnspython with caching; results stored on contact.
-- [ ] Dedup by `normalized_email_hash`; suppression check; eligibility engine v1
+- [x] Free validation (D22): syntax, disposable blocklist (vendored list), DNS MX
+      lookup via dnspython with caching; results stored on `contact.validation`.
+- [x] Dedup by `normalized_email_hash`; suppression check; eligibility engine v1
       emitting `policy_decision` rows (ruleset version recorded).
-- [ ] Template engine + **template linter** (ADR-015): refuse activation without
-      `{{sender_address}}` + `{{opt_out_line}}`; refuse unknown variables.
-- [ ] Deterministic drafting (no AI): template + approved claims only; `content_hash`.
-- [ ] Review UI v1 (Jinja + HTMX): draft list → detail (recipient, provenance, claims
-      used, warnings) → approve/reject; approval binds content hash + expiry.
-- [ ] Job table + worker runner (SKIP LOCKED, leases, attempts, DLQ threshold).
-- [ ] Send orchestrator + **transactional pre-send gate** (ADR-013) + fake provider
-      adapter (simulates accept/timeout/DSN) behind the adapter contract.
-- [ ] Safety controls (ADR-014): global halt checked inside the gate transaction.
-- [ ] Audit trail: verify correlation chain campaign→outreach→draft→approval→attempt.
+- [x] Template engine + **template linter** (ADR-015): refuses unknown variables,
+      deceptive subjects, missing `{{sender_address}}`/`{{opt_out_line}}`.
+- [x] Deterministic drafting (no AI): template + verified claims only; `content_hash`.
+- [x] Review UI v1 (Jinja + HTMX): dashboard, import, campaigns, draft detail with
+      claims/evidence/warnings, controls (halt/resume), outreach audit page.
+- [x] Job table + worker runner (SKIP LOCKED, leases, attempts, backoff, DLQ).
+- [x] Send orchestrator + **transactional pre-send gate** (ADR-013) + fake provider
+      adapter (scripted accept/reject/timeout) behind the adapter contract.
+- [x] Safety controls (ADR-014): global halt checked inside the gate transaction;
+      resume requires typed confirmation.
+- [x] Audit trail: correlation chain campaign→outreach→draft→approval→attempt
+      (asserted in tests).
 
-**Gate 1 (maps to acceptance criteria 1,4,8,9,11):** duplicate worker execution
-cannot double-send (test: run handler twice, crash between DB commit and fake-send);
-unapproved/expired/tampered draft cannot send; halted control cannot send; audit
-chain complete for every fake send; dev env refuses a real provider config.
+**Gate 1:** ✅ **68/68 tests pass** against Docker Postgres, incl. the failure
+suite (marked `failure`): duplicate execution = 1 provider call; unapproved /
+tampered / expired drafts blocked; global halt blocked; suppressed contact blocked;
+campaign-not-running blocked; crash-after-gate ⇒ `PROVIDER_OUTCOME_UNKNOWN` with
+**zero** resubmission (ADR-007); rate-limit exhaustion ⇒ requeue, no send; enqueue
+idempotent; audit chain complete. ruff + ruff-format + mypy-strict clean; live UI
+smoke test (seed → import 2 contacts → all pages 200) passed.
 
 
 ---

@@ -16,10 +16,24 @@ def test_dev_refuses_real_gmail() -> None:
         s.assert_environment_rules()
 
 
+def test_dev_must_use_fake_provider() -> None:
+    with pytest.raises(ValueError, match="fake"):
+        Settings(env="dev", provider_kind="gmail").assert_environment_rules()
+
+
+def test_non_dev_requires_api_token() -> None:
+    with pytest.raises(ValueError, match="API_TOKEN"):
+        Settings(env="staging", staging_allowlist=["me@gmail.com"]).assert_environment_rules()
+    with pytest.raises(ValueError, match="API_TOKEN"):
+        Settings(env="prod", sending_enabled=True, gmail_configured=True).assert_environment_rules()
+
+
 def test_staging_requires_allowlist() -> None:
     with pytest.raises(ValueError, match="STAGING_ALLOWLIST"):
-        Settings(env="staging").assert_environment_rules()
-    Settings(env="staging", staging_allowlist=["me@gmail.com"]).assert_environment_rules()
+        Settings(env="staging", api_token="t").assert_environment_rules()
+    Settings(
+        env="staging", api_token="t", staging_allowlist=["me@gmail.com"]
+    ).assert_environment_rules()
 
 
 def test_allowlist_parses_comma_string() -> None:
@@ -29,5 +43,5 @@ def test_allowlist_parses_comma_string() -> None:
 
 def test_prod_sending_requires_gmail() -> None:
     with pytest.raises(ValueError, match="Gmail"):
-        Settings(env="prod", sending_enabled=True).assert_environment_rules()
-    Settings(env="prod", sending_enabled=False).assert_environment_rules()
+        Settings(env="prod", sending_enabled=True, api_token="t").assert_environment_rules()
+    Settings(env="prod", sending_enabled=False, api_token="t").assert_environment_rules()

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Campaigns</h1>
+<h2>New campaign (all {{ contact_count }} contacts as members)</h2>
+{% if templates and identities and contact_count %}
+<form method="post" action="/ui/campaigns">
+  <input name="name" placeholder="Campaign name" required>
+  <select name="template_version_id">
+    {% for tv, tname in templates %}<option value="{{ tv.id }}">{{ tname }} v{{ tv.version_no }}</option>{% endfor %}
+  </select>
+  <select name="sending_identity_id">
+    {% for i in identities %}<option value="{{ i.id }}">{{ i.display_name }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-neutral" type="submit">Create</button>
+</form>
+{% else %}
+<p class="error">Needs: ≥1 contact, ≥1 linted active template version, ≥1 sending identity
+(run <code>scripts/seed_dev.py</code> for a dev baseline).</p>
+{% endif %}
+<table>
+<tr><th>name</th><th>state</th><th>cap/day</th><th>dry run</th><th>created</th></tr>
+{% for c in campaigns %}
+<tr>
+  <td><a href="/ui/campaigns/{{ c.id }}">{{ c.name }}</a></td>
+  <td><span class="badge {{ 'ok' if c.state == 'RUNNING' else 'warn' if 'AWAITING' in c.state else '' }}">{{ c.state }}</span></td>
+  <td>{{ c.daily_cap }}</td><td>{{ c.dry_run }}</td><td>{{ c.created_at.date() }}</td>
+</tr>
+{% endfor %}
+</table>
+{% endblock %}

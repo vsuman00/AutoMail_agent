@@ -37,12 +37,12 @@ def _key_from_env(environ: Mapping[str, str]) -> bytes | None:
     return value.encode() if value else None
 
 
-def get_fernet(
+def resolve_master_key(
     *,
     env: str,
     environ: Mapping[str, str] = os.environ,
     keyring_get: Callable[[], bytes | None] = _key_from_keyring,
-) -> Fernet:
+) -> bytes:
     key = keyring_get()
     source = "keyring"
     if key is None:
@@ -55,10 +55,30 @@ def get_fernet(
         )
     if env == "prod" and source == "env":
         raise CryptoError("env master key is forbidden in prod; use the OS keychain")
+    return key
+
+
+def get_fernet(
+    *,
+    env: str,
+    environ: Mapping[str, str] = os.environ,
+    keyring_get: Callable[[], bytes | None] = _key_from_keyring,
+) -> Fernet:
+    key = resolve_master_key(env=env, environ=environ, keyring_get=keyring_get)
     try:
         return Fernet(key)
     except ValueError as exc:
         raise CryptoError("invalid master key format (expect urlsafe-base64 Fernet key)") from exc
+
+
+def get_pepper(
+    *,
+    env: str,
+    environ: Mapping[str, str] = os.environ,
+    keyring_get: Callable[[], bytes | None] = _key_from_keyring,
+) -> bytes:
+    """The dedup-hash key, derived from the same master key (domain-separated)."""
+    return hmac_pepper(resolve_master_key(env=env, environ=environ, keyring_get=keyring_get))
 
 
 def generate_master_key() -> str:

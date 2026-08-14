@@ -1,5 +1,66 @@
 """ORM models. Importing this package registers every model on Base.metadata."""
 
+from app.db.models.campaign import Campaign, CampaignContact, CampaignMembershipSnapshot
+from app.db.models.contact import (
+    Company,
+    Contact,
+    ContactAttribute,
+    JurisdictionPolicy,
+    SuppressionEntry,
+)
+from app.db.models.identity import CandidateClaim, CandidateProfile, ResumeAsset, ResumeVersion
+from app.db.models.imports import ImportBatch, ImportRow
+from app.db.models.messaging import (
+    Approval,
+    DraftClaimReference,
+    MessageDraft,
+    MessageTemplate,
+    TemplateVersion,
+)
+from app.db.models.outreach import DeliveryEvent, Outreach, SendAttempt
+from app.db.models.reliability import (
+    AuditEvent,
+    DeadLetterItem,
+    IdempotencyRecord,
+    Job,
+    OutboxEvent,
+    PolicyDecision,
+    RateLimitBucket,
+)
+from app.db.models.sending import SafetyControl, SendingIdentity
 from app.db.models.user import UserAccount
 
-__all__ = ["UserAccount"]
+__all__ = [
+    "Approval",
+    "AuditEvent",
+    "Campaign",
+    "CampaignContact",
+    "CampaignMembershipSnapshot",
+    "CandidateClaim",
+    "CandidateProfile",
+    "Company",
+    "Contact",
+    "ContactAttribute",
+    "DeadLetterItem",
+    "DeliveryEvent",
+    "DraftClaimReference",
+    "IdempotencyRecord",
+    "ImportBatch",
+    "ImportRow",
+    "Job",
+    "JurisdictionPolicy",
+    "MessageDraft",
+    "MessageTemplate",
+    "OutboxEvent",
+    "Outreach",
+    "PolicyDecision",
+    "RateLimitBucket",
+    "ResumeAsset",
+    "ResumeVersion",
+    "SafetyControl",
+    "SendAttempt",
+    "SendingIdentity",
+    "SuppressionEntry",
+    "TemplateVersion",
+    "UserAccount",
+]

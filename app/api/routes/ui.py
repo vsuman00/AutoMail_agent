@@ -1,0 +1,179 @@
+"""Control-plane UI (Jinja + HTMX). All mutating actions are plain POST forms
+that redirect (303) — they work with JavaScript disabled; HTMX only enhances."""
+
+import uuid
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
+
+from cryptography.fernet import Fernet
+from fastapi import APIRouter, Depends, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.crypto import get_fernet, get_pepper
+from app.db.models import (
+    Campaign,
+    Contact,
+    DeadLetterItem,
+    DeliveryEvent,
+    Outreach,
+    SafetyControl,
+    SuppressionEntry,
+)
+from app.services import import_service
+
+router = APIRouter(tags=["ui"])
+
+
+async def _session(request: Request) -> AsyncIterator[AsyncSession]:
+    async with request.app.state.session_factory() as session:
+        yield session
+
+
+Db = Annotated[AsyncSession, Depends(_session)]
+
+
+def _fernet(request: Request) -> Fernet:
+    return get_fernet(env=request.app.state.settings.env)
+
+
+FernetDep = Annotated[Fernet, Depends(_fernet)]
+ACTOR = "user:owner"
+
+
+def _redirect(path: str) -> RedirectResponse:
+    return RedirectResponse(path, status_code=303)
+
+
+def render(request: Request, template: str, context: dict[str, Any]) -> HTMLResponse:
+    """Single typed wrapper — Starlette's TemplateResponse is typed as Any."""
+    response: HTMLResponse = request.app.state.templates.TemplateResponse(
+        request, template, context
+    )
+    return response
+
+
+@router.get("/", response_class=HTMLResponse)
+async def dashboard(request: Request, db: Db) -> HTMLResponse:
+    async def count(model: Any) -> int:
+        return int(await db.scalar(select(func.count()).select_from(model)) or 0)
+
+    ctx = {
+        "contacts": await count(Contact),
+        "campaigns": await count(Campaign),
+        "drafts_pending": int(
+            await db.scalar(
+                select(func.count())
+                .select_from(Outreach)
+                .where(Outreach.state == "READY_FOR_REVIEW")
+            )
+            or 0
+        ),
+        "sends": await count(DeliveryEvent),
+        "suppressions": await count(SuppressionEntry),
+        "halts": int(
+            await db.scalar(
+                select(func.count())
+                .select_from(SafetyControl)
+                .where(SafetyControl.halted.is_(True))
+            )
+            or 0
+        ),
+        "dlq_open": int(
+            await db.scalar(
+                select(func.count())
+                .select_from(DeadLetterItem)
+                .where(DeadLetterItem.state == "open")
+            )
+            or 0
+        ),
+    }
+    return render(request, "dashboard.html", ctx)
+
+
+@router.get("/ui/import", response_class=HTMLResponse)
+async def import_form(request: Request) -> HTMLResponse:
+    return render(request, "import.html", {})
+
+
+@router.post("/ui/import", response_class=HTMLResponse)
+async def import_upload(
+    request: Request, db: Db, fernet: FernetDep, file: UploadFile
+) -> HTMLResponse:
+    from fastapi import HTTPException
+
+    from app.db.models import UserAccount
+
+    content = await file.read()
+    filename = file.filename or "upload"
+    source_type = "xlsx" if filename.lower().endswith(".xlsx") else "csv"
+    user = await db.scalar(select(UserAccount.id).limit(1))  # single-user deployment
+    if user is None:
+        raise HTTPException(status_code=400, detail="no user — run scripts/seed_dev.py first")
+    summary = await import_service.run_import(
+        db,
+        user_id=user,
+        filename=filename,
+        content=content,
+        source_type=source_type,
+        clock=request.app.state.clock,
+        fernet=fernet,
+        pepper=get_pepper(env=request.app.state.settings.env),
+    )
+    await db.commit()
+    return render(request, "import_result.html", {"s": summary})
+
+
+@router.get("/ui/controls", response_class=HTMLResponse)
+async def controls(request: Request, db: Db) -> HTMLResponse:
+    controls_rows = (await db.execute(select(SafetyControl))).scalars().all()
+    dlq_rows = (
+        (await db.execute(select(DeadLetterItem).where(DeadLetterItem.state == "open")))
+        .scalars()
+        .all()
+    )
+    return render(request, "controls.html", {"controls": controls_rows, "dlq": dlq_rows})
+
+
+@router.post("/ui/controls/halt")
+async def halt(
+    request: Request,
+    db: Db,
+    scope: Annotated[str, Form()] = "global",
+    reason: Annotated[str, Form()] = "manual halt",
+) -> RedirectResponse:
+    from app.domain import safety
+
+    await safety.set_halt(db, scope=scope, scope_id=None, reason=reason, set_by=ACTOR)
+    await audit_halt(db, scope, reason)
+    await db.commit()
+    return _redirect("/ui/controls")
+
+
+async def audit_halt(db: AsyncSession, scope: str, reason: str) -> None:
+    from app.domain import audit
+
+    await audit.record(
+        db,
+        actor=ACTOR,
+        action="safety.halt",
+        entity_type="safety_control",
+        entity_id=uuid.uuid5(uuid.NAMESPACE_URL, f"automail:{scope}"),
+        detail={"scope": scope, "reason": reason},
+    )
+
+
+@router.post("/ui/controls/resume")
+async def resume(
+    request: Request,
+    db: Db,
+    scope: Annotated[str, Form()] = "global",
+    confirm: Annotated[str, Form()] = "",
+) -> RedirectResponse:
+    from app.domain import safety
+
+    if confirm == "RESUME":  # ADR-014: resume requires explicit confirmation
+        await safety.clear_halt(db, scope=scope, scope_id=None, cleared_by=ACTOR)
+        await db.commit()
+    return _redirect("/ui/controls")

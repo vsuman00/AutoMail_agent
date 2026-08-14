@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["dev", "staging", "prod"]
 LlmMode = Literal["off", "free", "paid"]
+ProviderKind = Literal["fake", "gmail"]
 
 
 class Settings(BaseSettings):
@@ -25,6 +26,8 @@ class Settings(BaseSettings):
     llm_daily_budget_usd: float = 2.0
     sending_enabled: bool = False
     gmail_configured: bool = False
+    provider_kind: ProviderKind = "fake"
+    api_token: str = ""
     staging_allowlist: list[str] = []
     data_dir: str = "data"
 
@@ -39,6 +42,10 @@ class Settings(BaseSettings):
         """Startup assertions — a violation means refuse to run, not warn."""
         if self.env == "dev" and self.gmail_configured:
             raise ValueError("dev environment must not have a real Gmail connection configured")
+        if self.env == "dev" and self.provider_kind != "fake":
+            raise ValueError("dev environment must use provider_kind='fake'")
+        if self.env != "dev" and not self.api_token:
+            raise ValueError("staging/prod require AUTOMAIL_API_TOKEN")
         if self.env == "staging" and not self.staging_allowlist:
             raise ValueError(
                 "staging requires AUTOMAIL_STAGING_ALLOWLIST (comma-separated test inboxes)"

@@ -1,0 +1,61 @@
+"""State machine enums (ARCH §11). Stored as text; transitions enforced in services."""
+
+from enum import StrEnum
+
+
+class CampaignState(StrEnum):
+    DRAFT = "DRAFT"
+    VALIDATING = "VALIDATING"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    APPROVED = "APPROVED"
+    RUNNING = "RUNNING"
+    PAUSED = "PAUSED"
+    DRAINING = "DRAINING"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
+    FAILED_REQUIRING_REVIEW = "FAILED_REQUIRING_REVIEW"
+
+
+class OutreachState(StrEnum):
+    IMPORTED = "IMPORTED"
+    NORMALIZED = "NORMALIZED"
+    VALIDATED = "VALIDATED"
+    ELIGIBLE = "ELIGIBLE"
+    DRAFTING = "DRAFTING"
+    READY_FOR_REVIEW = "READY_FOR_REVIEW"
+    APPROVED = "APPROVED"
+    SCHEDULED = "SCHEDULED"
+    SENDING = "SENDING"
+    PROVIDER_ACCEPTED = "PROVIDER_ACCEPTED"
+    DELIVERY_PENDING = "DELIVERY_PENDING"
+    ASSUMED_DELIVERED = "ASSUMED_DELIVERED"
+    COMPLETED_NO_REPLY = "COMPLETED_NO_REPLY"
+    INVALID = "INVALID"
+    SUPPRESSED = "SUPPRESSED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
+    PROVIDER_REJECTED = "PROVIDER_REJECTED"
+    PROVIDER_OUTCOME_UNKNOWN = "PROVIDER_OUTCOME_UNKNOWN"
+    BOUNCED = "BOUNCED"
+    DO_NOT_CONTACT = "DO_NOT_CONTACT"
+    REPLIED = "REPLIED"
+
+
+class JobStatus(StrEnum):
+    QUEUED = "queued"
+    LEASED = "leased"
+    DONE = "done"
+    DEAD = "dead"
+
+
+class SendAttemptResult(StrEnum):
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    TIMEOUT_UNKNOWN = "timeout_unknown"
+    CANCELLED_GATE = "cancelled_gate"
+
+
+class DraftOrigin(StrEnum):
+    DETERMINISTIC = "deterministic"
+    AGENT = "agent"
+    MANUAL = "manual"

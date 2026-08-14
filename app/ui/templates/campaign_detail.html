@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ c.name }} <span class="badge">{{ c.state }}</span></h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/ui/campaigns/{{ c.id }}/action" style="display:inline">
+  {% if c.state == 'DRAFT' %}<button class="btn btn-neutral" name="action" value="validate">Run eligibility</button>{% endif %}
+  {% if c.state == 'AWAITING_APPROVAL' %}<button class="btn btn-approve" name="action" value="approve">Approve campaign</button>{% endif %}
+  {% if c.state == 'APPROVED' %}<button class="btn btn-approve" name="action" value="start">Start (create drafts)</button>{% endif %}
+  {% if c.state == 'RUNNING' %}
+    <button class="btn btn-approve" name="action" value="enqueue">Enqueue approved drafts</button>
+    <button class="btn btn-reject" name="action" value="halt">Halt</button>
+  {% endif %}
+  <button class="btn btn-neutral" name="action" value="resume">Resume</button>
+</form>
+<h2>Members ({{ members|length }})</h2>
+<table>
+<tr><th>name</th><th>company</th><th>eligibility</th></tr>
+{% for m, contact in members %}
+<tr><td>{{ contact.display_name or '—' }}</td><td>{{ contact.job_title or '' }}</td>
+<td><span class="badge {{ 'ok' if m.eligibility == 'eligible' else 'bad' if 'ineligible' in m.eligibility or m.eligibility == 'suppressed' else '' }}">{{ m.eligibility }}</span></td></tr>
+{% endfor %}
+</table>
+{% if outreaches %}
+<h2>Outreaches ({{ outreaches|length }})</h2>
+<table><tr><th>id</th><th>state</th><th>provider message</th><th></th></tr>
+{% for o in outreaches %}
+<tr><td><code>{{ o.id|string|truncate(8) }}</code></td><td><span class="badge">{{ o.state }}</span></td>
+<td>{{ o.provider_message_id or '—' }}</td><td><a href="/ui/outreach/{{ o.id }}">audit</a></td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

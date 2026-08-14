@@ -402,5 +402,25 @@ Inbound bodies: redact after 90 days; keep headers/classification. Audit: keep f
 the life of the system. LLM payloads: governed by provider settings (no-training,
 min retention) — see ADR-018.
 
+---
+
+## 9. Amendments in v2.1 (Phase 1 implementation, 2026-08-14)
+
+1. **Added `import_batch` / `import_row`** — provenance and quarantine needed a home:
+   raw row values, status (`imported`/`duplicate`/`quarantined`), error codes.
+2. **Added `contact.validation` (jsonb)** — import-time snapshot `{syntax_ok,
+   mx_status, disposable, checked_at}`; eligibility reads it instead of re-running DNS.
+3. **`contact_source` folded into `contact`** (`source_type` / `source_reference` /
+   `source_collected_at` columns) — one import source per contact in practice.
+4. **Deferred with their phases** (not in migration 0002): `campaign_batch`,
+   `campaign_policy` (`campaign.policy_snapshot` covers it), `conversation_thread`,
+   `inbound_message`, `followup_schedule`, `spreadsheet_*`, `sync_*`, `agent_run`,
+   `inbox_event`. They land in Phases 2–5 per IMPLEMENTATION_PLAN.
+5. Phase 1 `delivery_event` kinds: `accepted` only; DSN kinds arrive with the Gmail
+   adapter (ADR-011).
+6. `suppression_entry` gained the DDL partial unique index
+   `uq_suppression_active_email` (one active row per email hash) — constraint #2 is
+   now structural, as intended.
+
 
 

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Safety controls</h1>
+<p>Halts are checked <b>inside</b> the send-gate transaction (ADR-013/014).
+Resume requires typing <code>RESUME</code>.</p>
+<form method="post" action="/ui/controls/halt">
+  <select name="scope"><option value="global">global</option></select>
+  <input name="reason" placeholder="reason" required>
+  <button class="btn btn-reject" type="submit">HALT ALL SENDING</button>
+</form>
+<table>
+<tr><th>scope</th><th>halted</th><th>reason</th><th>set by</th><th>resume</th></tr>
+{% for s in controls %}
+<tr>
+  <td>{{ s.scope }}</td>
+  <td><span class="badge {{ 'bad' if s.halted else 'ok' }}">{{ s.halted }}</span></td>
+  <td>{{ s.reason }}</td><td>{{ s.set_by }}</td>
+  <td>{% if s.halted %}
+    <form method="post" action="/ui/controls/resume">
+      <input type="hidden" name="scope" value="{{ s.scope }}">
+      <input name="confirm" placeholder="type RESUME" required>
+      <button class="btn btn-approve" type="submit">Resume</button>
+    </form>{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+<h2>Dead-letter queue ({{ dlq|length }} open)</h2>
+<table>
+<tr><th>queue</th><th>entity</th><th>error</th><th>attempts</th><th>suggested action</th></tr>
+{% for d in dlq %}
+<tr><td>{{ d.queue }}</td><td><code>{{ (d.entity_id|string)[:8] }}</code></td>
+<td class="error">{{ d.error_class }}</td><td>{{ d.attempts }}</td><td>{{ d.suggested_action }}</td></tr>
+{% endfor %}
+</table>
+{% endblock %}

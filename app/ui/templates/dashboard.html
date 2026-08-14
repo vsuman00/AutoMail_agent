@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>AutoMail</h1>
+<div>
+  <div class="card"><b>{{ contacts }}</b>contacts</div>
+  <div class="card"><b>{{ campaigns }}</b>campaigns</div>
+  <div class="card"><b>{{ drafts_pending }}</b>drafts to review</div>
+  <div class="card"><b>{{ sends }}</b>provider events</div>
+  <div class="card"><b>{{ suppressions }}</b>suppressions</div>
+  <div class="card"><b>{{ halts }}</b>active halts</div>
+  <div class="card"><b>{{ dlq_open }}</b>open DLQ items</div>
+</div>
+<p><a href="/ui/import">Import contacts</a> · <a href="/ui/campaigns">New campaign</a> ·
+   <a href="/ui/drafts">Review drafts ({{ drafts_pending }})</a></p>
+{% endblock %}

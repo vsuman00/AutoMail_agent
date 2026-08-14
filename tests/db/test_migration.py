@@ -30,6 +30,17 @@ def test_migration_up_down_up_and_uniqueness(monkeypatch: pytest.MonkeyPatch) ->
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", TEST_URL)
 
+    # hermetic: integration fixtures manage the same DB via create_all/drop_all,
+    # so drop everything including alembic_version before replaying migrations
+    async def _reset() -> None:
+        engine = create_async_engine(TEST_URL)
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP SCHEMA public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
+        await engine.dispose()
+
+    asyncio.run(_reset())
+
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")

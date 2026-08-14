@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Review queue</h1>
+{% if not items %}<p>No drafts awaiting review. 🎉</p>{% endif %}
+<table>
+<tr><th>recipient</th><th>subject</th><th>outreach state</th><th>qa</th><th></th></tr>
+{% for item in items %}
+<tr>
+  <td>{{ item.contact.display_name or '—' }}</td>
+  <td><a href="/ui/drafts/{{ item.draft.id }}">{{ item.subject }}</a></td>
+  <td><span class="badge {{ 'ok' if item.outreach.state == 'APPROVED' else 'warn' }}">{{ item.outreach.state }}</span></td>
+  <td><span class="badge {{ 'warn' if item.draft.qa_status == 'warned' else 'ok' }}">{{ item.draft.qa_status }}</span></td>
+  <td><a href="/ui/drafts/{{ item.draft.id }}">review</a></td>
+</tr>
+{% endfor %}
+</table>
+{% endblock %}

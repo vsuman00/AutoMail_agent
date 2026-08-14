@@ -1,1 +1,1 @@
-"""workers package — implemented in later phases (see docs/IMPLEMENTATION_PLAN.md)."""
+"""Worker runner and queue handlers (ADR-006/012)."""

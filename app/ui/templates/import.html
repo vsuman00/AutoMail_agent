@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import contacts</h1>
+<p>CSV or XLSX. Required column: <code>email</code>. Recognized:
+<code>name, company, title, region</code> (case-insensitive). Rows that fail
+validation are quarantined with reasons — never silently dropped.</p>
+<form method="post" action="/ui/import" enctype="multipart/form-data">
+  <input type="file" name="file" accept=".csv,.xlsx" required>
+  <button class="btn btn-neutral" type="submit">Import</button>
+</form>
+{% endblock %}

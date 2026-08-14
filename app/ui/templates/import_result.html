@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import complete</h1>
+<div>
+  <div class="card"><b>{{ s.total }}</b>rows</div>
+  <div class="card"><b>{{ s.imported }}</b>imported</div>
+  <div class="card"><b>{{ s.duplicates }}</b>duplicates</div>
+  <div class="card"><b>{{ s.quarantined|length }}</b>quarantined</div>
+</div>
+{% if s.quarantined %}
+<h2>Quarantined rows</h2>
+<table><tr><th>row</th><th>email</th><th>reason</th></tr>
+{% for q in s.quarantined %}
+<tr><td>{{ q.row_no }}</td><td>{{ q.email }}</td><td class="error">{{ q.error }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+<p><a href="/ui/import">Import another file</a> · <a href="/ui/campaigns">Go to campaigns</a></p>
+{% endblock %}

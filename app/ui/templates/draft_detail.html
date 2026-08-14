@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Review draft</h1>
+<p><b>To:</b> {{ contact.display_name }} &lt;{{ recipient }}&gt;<br>
+<b>Title:</b> {{ contact.job_title or '—' }}<br>
+<b>Source:</b> {{ contact.source_reference }} · collected {{ contact.source_collected_at.date() }}<br>
+<b>Content hash:</b> <code>{{ draft.content_hash[:16] }}…</code> ·
+<b>QA:</b> <span class="badge {{ 'warn' if draft.qa_status == 'warned' else 'ok' }}">{{ draft.qa_status }}</span></p>
+{% if draft.warnings %}<p class="error">Warnings: {{ draft.warnings|join(', ') }}</p>{% endif %}
+<h2>Subject</h2><p>{{ subject }}</p>
+<h2>Body</h2><pre>{{ body }}</pre>
+<h2>Claims used (verified evidence)</h2>
+{% if claims %}<ul>{% for c in claims %}
+<li><b>[{{ c.claim_type }}]</b> {{ c.claim_text }} <i>(source: {{ c.source }}, verified: {{ c.verified_by_user }})</i></li>
+{% endfor %}</ul>{% else %}<p>No claims referenced.</p>{% endif %}
+{% if decided %}
+<p><b>Decision:</b> {{ decided.decision }} by {{ decided.decided_by }} — expires {{ decided.expires_at.date() }}</p>
+{% else %}
+<form method="post" action="/ui/drafts/{{ draft.id }}/decision" style="display:inline">
+  <input name="note" placeholder="note (optional)">
+  <button class="btn btn-approve" name="decision" value="approved">Approve (binds hash, 14-day expiry)</button>
+  <button class="btn btn-reject" name="decision" value="rejected">Reject</button>
+</form>
+{% endif %}
+{% endblock %}
