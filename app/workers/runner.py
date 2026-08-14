@@ -10,7 +10,7 @@ import argparse
 import asyncio
 import random
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable  # noqa: F401 — Callable used in run_forever
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -98,9 +98,11 @@ async def run_once(
             await handler(session, job)
         except PermanentJobError as exc:
             await _dead_letter(session, job, str(exc), clock)
-        except RateLimitExceeded:
+        except RateLimitExceeded as exc:
             job.status = "queued"
-            job.visible_at = next_window(clock.now())
+            job.visible_at = (
+                (clock.now() + exc.retry_after) if exc.retry_after else next_window(clock.now())
+            )
             job.last_error_code = "rate_limited"
         except Exception as exc:  # transient: backoff retry, then DLQ
             job.last_error_code = type(exc).__name__
@@ -117,35 +119,54 @@ async def run_once(
 
 async def run_forever(
     session_factory: async_sessionmaker[AsyncSession],
-    queue: str,
+    queues: list[str],
     *,
     clock: Clock,
-    handler: Handler,
+    handler_for: Callable[[str], Handler],
     poll_interval: float = 0.5,
 ) -> None:
-    worker_id = f"worker-{queue}-{uuid.uuid4().hex[:8]}"
+    """Round-robin over queues; sleeps only when every queue is idle."""
+    worker_id = f"worker-{'-'.join(queues)}-{uuid.uuid4().hex[:8]}"
+    handlers = {q: handler_for(q) for q in queues}
     while True:
-        did_work = await run_once(
-            session_factory, queue, worker_id=worker_id, clock=clock, handler=handler
-        )
-        if not did_work:
+        did_any = False
+        for queue in queues:
+            did_any |= await run_once(
+                session_factory,
+                queue,
+                worker_id=worker_id,
+                clock=clock,
+                handler=handlers[queue],
+            )
+        if not did_any:
             await asyncio.sleep(poll_interval)
 
 
 def main() -> None:  # pragma: no cover — process entrypoint
     from app.core.config import get_settings
     from app.db.session import make_engine, make_session_factory
-    from app.workers.handlers import build_send_handler
+    from app.providers.factory import build_provider
+    from app.workers.handlers import build_handler
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--queue", default="send")
+    parser.add_argument("--queues", default="send", help="comma-separated: send,inbound,reconcile")
     args = parser.parse_args()
+    queues = [q.strip() for q in args.queues.split(",") if q.strip()]
     settings = get_settings()
     settings.assert_environment_rules()
     engine = make_engine(settings)
     factory = make_session_factory(engine)
-    handler = build_send_handler(settings)
-    asyncio.run(run_forever(factory, args.queue, clock=SystemClock(), handler=handler))
+    provider = build_provider(settings)
+
+    def handler_for(queue: str) -> Handler:
+        return build_handler(
+            queue,
+            settings,
+            send_provider=provider,  # type: ignore[arg-type]
+            inbound_provider=provider,  # type: ignore[arg-type]
+        )
+
+    asyncio.run(run_forever(factory, queues, clock=SystemClock(), handler_for=handler_for))
 
 
 if __name__ == "__main__":  # pragma: no cover

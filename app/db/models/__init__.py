@@ -18,6 +18,7 @@ from app.db.models.messaging import (
     TemplateVersion,
 )
 from app.db.models.outreach import DeliveryEvent, Outreach, SendAttempt
+from app.db.models.provider import InboundMessage, InboxEvent, ProviderConnection
 from app.db.models.reliability import (
     AuditEvent,
     DeadLetterItem,
@@ -47,6 +48,8 @@ __all__ = [
     "IdempotencyRecord",
     "ImportBatch",
     "ImportRow",
+    "InboundMessage",
+    "InboxEvent",
     "Job",
     "JurisdictionPolicy",
     "MessageDraft",
@@ -54,6 +57,7 @@ __all__ = [
     "OutboxEvent",
     "Outreach",
     "PolicyDecision",
+    "ProviderConnection",
     "RateLimitBucket",
     "ResumeAsset",
     "ResumeVersion",

@@ -161,3 +161,29 @@ async def test_broken_reference_chain(db, base, fernet, pepper, clock) -> None:
             db, outreach_id=uuid.uuid4(), provider=provider, fernet=fernet, clock=clock
         )
     assert provider.calls == []
+
+
+async def test_staging_allowlist_blocks_non_allowlisted(db, base, fernet, pepper, clock) -> None:
+    """D23: in staging the gate hard-blocks recipients outside the allowlist."""
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    provider = FakeProvider()
+    with pytest.raises(GateError, match="staging_allowlist"):
+        await send_orchestrator.execute_send(
+            db,
+            outreach_id=ctx.outreach.id,
+            provider=provider,
+            fernet=fernet,
+            clock=clock,
+            recipient_allowlist=frozenset({"someone-else@gmail.com"}),
+        )
+    assert provider.calls == []
+    # allowlisted recipient passes the check
+    attempt = await send_orchestrator.execute_send(
+        db,
+        outreach_id=ctx.outreach.id,
+        provider=provider,
+        fernet=fernet,
+        clock=clock,
+        recipient_allowlist=frozenset({"recruiter@acme.com"}),
+    )
+    assert attempt.result == "accepted"

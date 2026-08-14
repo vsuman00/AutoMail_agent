@@ -4,9 +4,12 @@
 <p>Halts are checked <b>inside</b> the send-gate transaction (ADR-013/014).
 Resume requires typing <code>RESUME</code>.</p>
 <form method="post" action="/ui/controls/halt">
-  <select name="scope"><option value="global">global</option></select>
+  <select name="scope"><option value="global">global</option><option value="identity">identity</option></select>
+  <select name="scope_id"><option value="">—</option>
+    {% for i in identities %}<option value="{{ i.id }}">{{ i.display_name }}</option>{% endfor %}
+  </select>
   <input name="reason" placeholder="reason" required>
-  <button class="btn btn-reject" type="submit">HALT ALL SENDING</button>
+  <button class="btn btn-reject" type="submit">HALT SENDING</button>
 </form>
 <table>
 <tr><th>scope</th><th>halted</th><th>reason</th><th>set by</th><th>resume</th></tr>
@@ -18,6 +21,7 @@ Resume requires typing <code>RESUME</code>.</p>
   <td>{% if s.halted %}
     <form method="post" action="/ui/controls/resume">
       <input type="hidden" name="scope" value="{{ s.scope }}">
+      <input type="hidden" name="scope_id" value="{{ s.scope_id or '' }}">
       <input name="confirm" placeholder="type RESUME" required>
       <button class="btn btn-approve" type="submit">Resume</button>
     </form>{% endif %}</td>

@@ -11,9 +11,11 @@ the outcome is unknown; we NEVER blind-resubmit.
 """
 
 import uuid
+from datetime import timedelta
 
 from cryptography.fernet import Fernet
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -24,6 +26,7 @@ from app.db.models import (
     CampaignContact,
     Contact,
     DeliveryEvent,
+    Job,
     MessageDraft,
     OutboxEvent,
     Outreach,
@@ -46,7 +49,12 @@ class UnknownOutcomeError(RuntimeError):
 
 
 class RateLimitExceeded(RuntimeError):
-    """Transient — requeue for the next sending window, not the DLQ."""
+    """Transient — requeue after `retry_after` (provider Retry-After) or at the
+    next sending window when unset."""
+
+    def __init__(self, message: str, retry_after: timedelta | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 async def execute_send(
@@ -56,7 +64,10 @@ async def execute_send(
     provider: EmailProvider,
     fernet: Fernet,
     clock: Clock,
+    recipient_allowlist: frozenset[str] | None = None,
 ) -> SendAttempt:
+    """`recipient_allowlist` is set in staging (D23): recipients outside it are
+    hard-blocked at the gate. None in prod (jurisdiction policy governs there)."""
     outreach = await session.scalar(
         select(Outreach).where(Outreach.id == outreach_id).with_for_update()
     )
@@ -127,6 +138,8 @@ async def execute_send(
     if draft.qa_status.startswith("rejected"):
         raise GateError("draft_qa_rejected")
 
+    if recipient_allowlist is not None and recipient not in recipient_allowlist:
+        raise GateError("recipient_not_in_staging_allowlist")  # D23
     suppressed = await session.scalar(
         select(SuppressionEntry.id).where(
             SuppressionEntry.email_hash == contact.normalized_email_hash,
@@ -147,6 +160,11 @@ async def execute_send(
 
     buckets = ratelimit.bucket_keys(
         identity_id=identity.id,
+        identity_capacity=ratelimit.identity_daily_capacity(
+            first_send_at=identity.first_send_at,
+            override=identity.daily_cap_override,
+            now=now,
+        ),
         campaign_id=campaign.id,
         campaign_cap=campaign.daily_cap,
         domain=recipient.rsplit("@", 1)[-1],
@@ -198,6 +216,19 @@ async def execute_send(
         idempotency_key=attempt.idempotency_key,
     )
 
+    if result.kind == "retryable":
+        # Provider asked us to back off (429/5xx) — revert to SCHEDULED so the
+        # worker's requeue path handles it; the attempt stays result-NULL by design.
+        outreach.state = OutreachState.SCHEDULED
+        await session.delete(attempt)
+        await session.commit()
+        raise RateLimitExceeded(
+            f"provider retryable: {result.error_class}",
+            retry_after=timedelta(seconds=result.retry_after_seconds)
+            if result.retry_after_seconds
+            else None,
+        )
+
     attempt.result = {
         "accepted": SendAttemptResult.ACCEPTED,
         "rejected": SendAttemptResult.REJECTED,
@@ -208,6 +239,9 @@ async def execute_send(
     if result.kind == "accepted":
         outreach.state = OutreachState.PROVIDER_ACCEPTED
         outreach.provider_message_id = result.provider_request_id
+        outreach.thread_id = result.thread_id
+        if identity.first_send_at is None:
+            identity.first_send_at = now  # warm-up ramp anchor (D15)
         session.add(
             DeliveryEvent(
                 outreach_id=outreach.id,
@@ -218,8 +252,32 @@ async def execute_send(
         )
     elif result.kind == "rejected":
         outreach.state = OutreachState.PROVIDER_REJECTED
+        if result.error_class in ("auth", "permission"):
+            # ARCH §14 tripwire: auth failure auto-stops the identity (criterion 10)
+            identity.health = "auth_failed" if result.error_class == "auth" else "halted"
+            await safety.set_halt(
+                session,
+                scope="identity",
+                scope_id=identity.id,
+                reason=f"provider_{result.error_class}_failure",
+                set_by="system:tripwire",
+            )
     else:
         outreach.state = OutreachState.PROVIDER_OUTCOME_UNKNOWN
+        # ADR-007: schedule reconciliation — the ONLY way this resolves.
+        await session.execute(
+            pg_insert(Job)
+            .values(
+                queue="reconcile",
+                payload={"outreach_id": str(outreach.id), "attempt_id": str(attempt.id)},
+                idempotency_key=f"job:reconcile:{outreach.id}:{attempt.id}",
+                correlation_id=outreach.id,
+                run_at=now + timedelta(minutes=5),
+                visible_at=now + timedelta(minutes=5),
+                max_attempts=4,
+            )
+            .on_conflict_do_nothing(index_elements=["idempotency_key"])
+        )
     await audit.record(
         session,
         actor="system:worker:send",

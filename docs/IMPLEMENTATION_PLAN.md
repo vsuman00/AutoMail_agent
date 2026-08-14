@@ -122,29 +122,34 @@ smoke test (seed → import 2 contacts → all pages 200) passed.
 **Goal:** real sends to **allowlisted test inboxes only** (staging), then owner's
 first real pilot batch (≤10 recipients) with caps.
 
-- [ ] Gmail adapter (google-api-python-client): OAuth installed-app flow, token in
-      Keychain, scopes `gmail.send` + `gmail.readonly`; send raw MIME with our stable
-      `Message-ID`; capture provider message id + threadId.
-- [ ] Provider error map (ARCH §14) incl. auth failure → identity `auth_failed` +
-      auto-halt; 429/5xx backoff honoring Retry-After; timeout → `timeout_unknown` +
-      reconciliation job (search Sent by our Message-ID) — never blind retry (ADR-007).
-- [ ] Inbound poller: `history.list` from stored historyId; `HISTORY_ID_INVALID` →
-      watermark resync; fetch new messages; **DSN parser** (multipart/report,
-      Original-Message-ID → outreach, 5.x.x → hard bounce → suppression +
-      follow-up cancel, 4.x.x → soft).
-- [ ] Rate governor: token buckets (identity/day + recipient-domain/day + campaign/day)
-      consumed inside the gate transaction; warm-up ramp from `first_send_at` (D15).
-- [ ] Footer assembly: sender name/address block + opt-out line +
-      `List-Unsubscribe: <mailto:…>` header; block send if `physical_postal_address`
-      unset (O2).
-- [ ] Jurisdiction gate (D21): contact region must be `allowed` with matching basis.
-- [ ] Kill-switch UI: global / identity / campaign halt + resume with confirmation.
-- [ ] Prod-readiness checklist: O1+O2 filled, dry-run campaign green, restore drill
-      done once, staging send+DSN+reply rehearsed on owner-controlled inboxes.
+- [x] Gmail adapter behind a transport seam (google-api-python-client): OAuth
+      installed-app flow (`scripts/gmail_auth.py` → refresh token in Keychain),
+      scopes `gmail.send` + `gmail.readonly`; raw MIME with our stable `Message-ID`
+      + `List-Unsubscribe`; captures provider message id + threadId.
+- [x] Provider error map (ARCH §14): auth → identity `auth_failed` + identity-scope
+      auto-halt (`system:tripwire`); permission → halt; 429/5xx → retryable honoring
+      `Retry-After`; timeout → `timeout_unknown` + enqueued reconciliation job
+      (search Sent by our Message-ID) — never blind retry (ADR-007).
+- [x] Inbound poller: `history.list` with stored cursor; `HISTORY_ID_INVALID` →
+      watermark resync; **DSN parser** (RFC 3464; 5.x.x → hard bounce + suppression,
+      4.x.x → soft); reply + unsubscribe-keyword handling; unrelated mail untouched.
+- [x] Rate governor: same-tx token buckets (identity/domain/campaign per day) +
+      **warm-up ramp** (5→10→20/day from `first_send_at`, ceiling 50, D15).
+- [x] Footer/opt-out: address block in the draft body (O2) + `List-Unsubscribe:
+      <mailto:…>`; send gate blocks when `physical_postal_address` unset.
+- [x] Jurisdiction gate (D21) — Phase 1 eligibility; recorded policy decisions.
+- [x] Kill-switch UI: global / identity / campaign halt + typed-RESUME confirmation.
+- [x] Staging allowlist enforced **inside the gate transaction** (D23) + tests.
+- [ ] Prod-readiness checklist (owner manual, in docs/SETUP_GUIDE.md): O1+O2 filled,
+      dry-run green, restore drill, staging send+DSN+reply rehearsal.
 
-**Gate 2 (criteria 2,3,6,10):** crash-after-submit rehearsal → reconciliation
-resolves exactly-once; reply → follow-ups cancelled; unsubscribe keyword → global
-suppression + halt of pending; auth failure auto-pauses; warm-up caps enforced.
+**Gate 2:** ✅ **103/103 tests** — incl. crash-after-submit rehearsal (reconcile
+resolves exactly-once; provider confirms nothing ⇒ `PROVIDER_REJECTED`), reply ⇒
+`REPLIED` and unsubscribe keyword ⇒ global suppression + `DO_NOT_CONTACT` (both
+stop future sends), hard DSN ⇒ `BOUNCED` + suppression, soft DSN ⇒ event only,
+unmatched DSN quarantined, unrelated personal mail never stored, poll dedup +
+cursor-expiry fallback, auth failure ⇒ identity halt (criterion 10), warm-up caps,
+staging allowlist. ruff + mypy-strict clean.
 
 ---
 

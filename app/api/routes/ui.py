@@ -127,13 +127,20 @@ async def import_upload(
 
 @router.get("/ui/controls", response_class=HTMLResponse)
 async def controls(request: Request, db: Db) -> HTMLResponse:
+    from app.db.models import SendingIdentity
+
     controls_rows = (await db.execute(select(SafetyControl))).scalars().all()
     dlq_rows = (
         (await db.execute(select(DeadLetterItem).where(DeadLetterItem.state == "open")))
         .scalars()
         .all()
     )
-    return render(request, "controls.html", {"controls": controls_rows, "dlq": dlq_rows})
+    identities = (await db.execute(select(SendingIdentity))).scalars().all()
+    return render(
+        request,
+        "controls.html",
+        {"controls": controls_rows, "dlq": dlq_rows, "identities": identities},
+    )
 
 
 @router.post("/ui/controls/halt")
@@ -141,11 +148,13 @@ async def halt(
     request: Request,
     db: Db,
     scope: Annotated[str, Form()] = "global",
+    scope_id: Annotated[str, Form()] = "",
     reason: Annotated[str, Form()] = "manual halt",
 ) -> RedirectResponse:
     from app.domain import safety
 
-    await safety.set_halt(db, scope=scope, scope_id=None, reason=reason, set_by=ACTOR)
+    parsed_scope_id = uuid.UUID(scope_id) if scope_id else None
+    await safety.set_halt(db, scope=scope, scope_id=parsed_scope_id, reason=reason, set_by=ACTOR)
     await audit_halt(db, scope, reason)
     await db.commit()
     return _redirect("/ui/controls")
@@ -169,11 +178,17 @@ async def resume(
     request: Request,
     db: Db,
     scope: Annotated[str, Form()] = "global",
+    scope_id: Annotated[str, Form()] = "",
     confirm: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     from app.domain import safety
 
     if confirm == "RESUME":  # ADR-014: resume requires explicit confirmation
-        await safety.clear_halt(db, scope=scope, scope_id=None, cleared_by=ACTOR)
+        await safety.clear_halt(
+            db,
+            scope=scope,
+            scope_id=uuid.UUID(scope_id) if scope_id else None,
+            cleared_by=ACTOR,
+        )
         await db.commit()
     return _redirect("/ui/controls")

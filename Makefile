@@ -33,5 +33,11 @@ migrate: db-up    ## apply database migrations
 seed:             ## dev baseline: owner, identity, profile, claims, template
 	$(PY) scripts/seed_dev.py
 
-worker:           ## run the send worker (fake provider in dev)
-	$(PY) -m app.workers.runner --queue send
+worker:           ## run all workers (send + inbound + reconcile)
+	$(PY) -m app.workers.runner --queues send,inbound,reconcile
+
+worker-send:      ## send worker only
+	$(PY) -m app.workers.runner --queues send
+
+gmail-auth:       ## one-time Gmail OAuth flow (writes refresh token to Keychain)
+	$(PY) scripts/gmail_auth.py

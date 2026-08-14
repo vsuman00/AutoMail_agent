@@ -412,15 +412,32 @@ min retention) — see ADR-018.
    mx_status, disposable, checked_at}`; eligibility reads it instead of re-running DNS.
 3. **`contact_source` folded into `contact`** (`source_type` / `source_reference` /
    `source_collected_at` columns) — one import source per contact in practice.
-4. **Deferred with their phases** (not in migration 0002): `campaign_batch`,
-   `campaign_policy` (`campaign.policy_snapshot` covers it), `conversation_thread`,
-   `inbound_message`, `followup_schedule`, `spreadsheet_*`, `sync_*`, `agent_run`,
-   `inbox_event`. They land in Phases 2–5 per IMPLEMENTATION_PLAN.
-5. Phase 1 `delivery_event` kinds: `accepted` only; DSN kinds arrive with the Gmail
-   adapter (ADR-011).
+4. **Deferred to later phases** — now landing per their phase (see §9.2 for which
+   landed in Phase 2).
+5. Phase 1 `delivery_event` kinds: `accepted` only; DSN kinds (`dsn_hard`,
+   `dsn_soft`), `reply`, and `unsubscribe_keyword` arrived with the Phase-2
+   inbound pipeline.
 6. `suppression_entry` gained the DDL partial unique index
    `uq_suppression_active_email` (one active row per email hash) — constraint #2 is
    now structural, as intended.
+
+---
+
+## 9.2 Amendments in v2.2 (Phase 2, 2026-08-14)
+
+Migration `0003` added the tables that v2.1 had deferred to Phase 2 (ADR-011):
+`provider_connection` (OAuth reference + Gmail `history_id` cursor), `inbox_event`
+(poll rededup), `inbound_message` (matched inbound rows only — unrelated personal
+mail is never stored). `provider_connection` is also where the
+auth-tripwire state drives identity halts.
+
+Still explicitly deferred (their phases): `conversation_thread` + `followup_schedule`
+(Phase 3), `spreadsheet_*` + `sync_*` (Phase 5), `agent_run` (Phase 4), `campaign_batch`
+(optional).
+
+`ProviderResult` gained `thread_id` (Gmail threading) and `retry_after_seconds`;
+`ProviderMessage` carries the `List-Unsubscribe` mailto (set in RFC 822 headers,
+DECISIONS D20).
 
 
 
