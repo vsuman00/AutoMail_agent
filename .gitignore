@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+
+# Secrets & local state — never commit (ADR-017)
+.env
+.env.local
+secrets/
+data/
+
+# OS
+.DS_Store

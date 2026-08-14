@@ -1,0 +1,52 @@
+"""Application settings and environment safety rules (DECISIONS D23).
+
+The environment assertions are a hard guarantee: dev can never be wired to a real
+Gmail connection, staging can never send outside an explicit allowlist, and prod
+keeps sending disabled until the Phase-2 gate flips it deliberately.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Environment = Literal["dev", "staging", "prod"]
+LlmMode = Literal["off", "free", "paid"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AUTOMAIL_", env_file=".env", extra="ignore")
+
+    env: Environment = "dev"
+    database_url: str = "postgresql+asyncpg://automail:automail@localhost:5432/automail_dev"
+    log_level: str = "INFO"
+    llm_mode: LlmMode = "off"
+    llm_daily_budget_usd: float = 2.0
+    sending_enabled: bool = False
+    gmail_configured: bool = False
+    staging_allowlist: list[str] = []
+    data_dir: str = "data"
+
+    @field_validator("staging_allowlist", mode="before")
+    @classmethod
+    def _split_allowlist(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    def assert_environment_rules(self) -> None:
+        """Startup assertions — a violation means refuse to run, not warn."""
+        if self.env == "dev" and self.gmail_configured:
+            raise ValueError("dev environment must not have a real Gmail connection configured")
+        if self.env == "staging" and not self.staging_allowlist:
+            raise ValueError(
+                "staging requires AUTOMAIL_STAGING_ALLOWLIST (comma-separated test inboxes)"
+            )
+        if self.env == "prod" and self.sending_enabled and not self.gmail_configured:
+            raise ValueError("prod sending requires a configured Gmail connection")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,270 @@
+# AutoMail Implementation Plan
+
+**Version:** 2.0 (2026-08-14). Companion to [ARCHITECTURE.md](ARCHITECTURE.md).
+This plan delivers a **personal, single-user** platform with **$0 infrastructure**
+(only optional LLM spend). Phases are sequential; each has hard exit criteria.
+**Do not start Phase N+1 with Phase N criteria unmet.**
+
+## How to read this plan
+
+- Tasks reference architecture sections (§) and ADRs.
+- "Gate" = a checklist the owner runs before moving on.
+- Effort assumes one developer, part-time. Adjust freely; order matters more than dates.
+
+## Environment matrix (D23)
+
+| env | provider | recipients | purpose |
+|---|---|---|---|
+| dev | **fake adapter only** | none | unit/integration tests; the fake adapter simulates accept, DSN bounce, delay, timeout |
+| staging | Gmail API | **allowlist**: owner's own test inboxes (gmail + outlook + a domain that hard-bounces) | end-to-end rehearsal |
+| prod | Gmail API | real recruiters | disabled by default; enabled only after the prod-readiness gate (Phase 2) |
+
+Environment is enforced by config + a startup assertion: dev refuses to boot with a
+Gmail connection configured; staging refuses to send to non-allowlisted addresses.
+
+## Target repository layout
+
+```text
+app/
+  api/            # FastAPI routers (control plane)
+  ui/             # Jinja2 + HTMX templates (review/approve dashboard)
+  core/           # clock, config, crypto (Fernet + keyring), logging/redaction
+  db/             # engine, session, Alembic migrations
+  domain/         # state machines, policy engine, eligibility, template linter
+  agents/         # gateway + research, drafting, QA, reply-classification agents
+  providers/      # email adapter: gmail.py, fake.py; sheets adapter
+  workers/        # job runner, handlers per queue, scheduler, outbox relay
+  sync/           # spreadsheet sync engine
+  observability/  # metrics, audit writers, alerts
+tests/            # unit / contract / integration / failure / security
+docs/             # this documentation set
+scripts/          # bootstrap, backup, restore-drill
+```
+
+## Tooling (all free)
+
+Python 3.13 (uv-managed venv), ruff + mypy, pytest (+pytest-asyncio,
+freezegun, httpx mocks), Alembic, pre-commit. **Postgres 16 via Docker**
+(`docker compose up -d db` — owner-chosen; Docker Desktop is free for personal
+use). ClamAV optional for attachment scanning.
+
+## Definition of done (every phase)
+
+- mypy strict on changed modules; ruff clean.
+- New state transitions have unit tests; new worker handlers have idempotency tests.
+- Audit events emitted for every state change and operator action.
+- Docs updated in the same commit as behavior changes.
+
+
+---
+
+## Phase 0 — Decisions, accounts, bootstrap (docs → runnable skeleton)
+
+**Goal:** every prerequisite that costs $0 and blocks later phases.
+
+- [ ] Confirm DECISIONS.md; fill O1 (jurisdiction allowlist) and O2 (postal address). **(owner)**
+- [ ] Google Cloud project (free): enable **Gmail API** + **Sheets API**; OAuth consent
+      screen (external, testing mode is fine for one user); create OAuth desktop client.
+      **(owner — step-by-step in [SETUP_GUIDE.md](SETUP_GUIDE.md))**
+- [ ] (Optional, free) Google AI Studio key for Gemini free tier; and/or install Ollama. **(owner)**
+- [x] `git init`; pre-commit (ruff, mypy, trailing whitespace); CI = GitHub Actions free tier.
+- [x] Bootstrap script: Postgres 16 **in Docker**, `automail_dev` + `automail_test` DBs,
+      `.env.example` (no secrets in repo), keyring master-key generation.
+- [x] FastAPI skeleton: health endpoint, config loading, clock abstraction, logging
+      with PII redaction filter, Alembic initial migration (user_account only).
+
+**Gate 0:** ✅ `pytest` 18/18 green (incl. migration up/down/up + uniqueness against
+Docker Postgres); `alembic upgrade head` clean; ruff + ruff-format + mypy-strict clean;
+live `/api/healthz` smoke-tested. Remaining Phase-0 items are the three owner steps above.
+
+---
+
+## Phase 1 — Safe vertical slice (fake provider; ADR-004/013 proven end-to-end)
+
+**Goal:** import 10–25 rows → validate → deterministic template draft → human approval
+→ fake send → full audit. No AI yet, no Gmail yet.
+
+- [ ] Schema migration 1: identity + contact + campaign + messaging core tables
+      (DATA_MODEL §1–§4 minus spreadsheet/queue extras).
+- [ ] CSV/XLSX import service: header validation, required columns, email
+      normalization (casefold, IDNA, plus-tag policy), row quarantine, provenance required.
+- [ ] Free validation (D22): syntax, disposable blocklist (vendored list), DNS MX
+      lookup via dnspython with caching; results stored on contact.
+- [ ] Dedup by `normalized_email_hash`; suppression check; eligibility engine v1
+      emitting `policy_decision` rows (ruleset version recorded).
+- [ ] Template engine + **template linter** (ADR-015): refuse activation without
+      `{{sender_address}}` + `{{opt_out_line}}`; refuse unknown variables.
+- [ ] Deterministic drafting (no AI): template + approved claims only; `content_hash`.
+- [ ] Review UI v1 (Jinja + HTMX): draft list → detail (recipient, provenance, claims
+      used, warnings) → approve/reject; approval binds content hash + expiry.
+- [ ] Job table + worker runner (SKIP LOCKED, leases, attempts, DLQ threshold).
+- [ ] Send orchestrator + **transactional pre-send gate** (ADR-013) + fake provider
+      adapter (simulates accept/timeout/DSN) behind the adapter contract.
+- [ ] Safety controls (ADR-014): global halt checked inside the gate transaction.
+- [ ] Audit trail: verify correlation chain campaign→outreach→draft→approval→attempt.
+
+**Gate 1 (maps to acceptance criteria 1,4,8,9,11):** duplicate worker execution
+cannot double-send (test: run handler twice, crash between DB commit and fake-send);
+unapproved/expired/tampered draft cannot send; halted control cannot send; audit
+chain complete for every fake send; dev env refuses a real provider config.
+
+
+---
+
+## Phase 2 — Controlled production MVP (real Gmail, tiny volume)
+
+**Goal:** real sends to **allowlisted test inboxes only** (staging), then owner's
+first real pilot batch (≤10 recipients) with caps.
+
+- [ ] Gmail adapter (google-api-python-client): OAuth installed-app flow, token in
+      Keychain, scopes `gmail.send` + `gmail.readonly`; send raw MIME with our stable
+      `Message-ID`; capture provider message id + threadId.
+- [ ] Provider error map (ARCH §14) incl. auth failure → identity `auth_failed` +
+      auto-halt; 429/5xx backoff honoring Retry-After; timeout → `timeout_unknown` +
+      reconciliation job (search Sent by our Message-ID) — never blind retry (ADR-007).
+- [ ] Inbound poller: `history.list` from stored historyId; `HISTORY_ID_INVALID` →
+      watermark resync; fetch new messages; **DSN parser** (multipart/report,
+      Original-Message-ID → outreach, 5.x.x → hard bounce → suppression +
+      follow-up cancel, 4.x.x → soft).
+- [ ] Rate governor: token buckets (identity/day + recipient-domain/day + campaign/day)
+      consumed inside the gate transaction; warm-up ramp from `first_send_at` (D15).
+- [ ] Footer assembly: sender name/address block + opt-out line +
+      `List-Unsubscribe: <mailto:…>` header; block send if `physical_postal_address`
+      unset (O2).
+- [ ] Jurisdiction gate (D21): contact region must be `allowed` with matching basis.
+- [ ] Kill-switch UI: global / identity / campaign halt + resume with confirmation.
+- [ ] Prod-readiness checklist: O1+O2 filled, dry-run campaign green, restore drill
+      done once, staging send+DSN+reply rehearsed on owner-controlled inboxes.
+
+**Gate 2 (criteria 2,3,6,10):** crash-after-submit rehearsal → reconciliation
+resolves exactly-once; reply → follow-ups cancelled; unsubscribe keyword → global
+suppression + halt of pending; auth failure auto-pauses; warm-up caps enforced.
+
+---
+
+## Phase 3 — Durable follow-ups & reply intelligence
+
+- [ ] Scheduler: business-day computation with recipient tz chain
+      (contact.tz → region map → sender tz); **overdue-after-pause = reschedule to
+      next allowed window, never burst**; DST-safe (store instant, evaluate wall clock
+      at claim time); all time via clock abstraction.
+- [ ] Follow-up worker: lease → final preflight (reply/DSN/suppression re-check inside
+      gate tx) → send in thread (`threadId` + `In-Reply-To`/`References`).
+- [ ] Reply matching (ARCH §15): References → provider threadId → subject/participant
+      heuristic; below threshold ⇒ `paused_review`.
+- [ ] Reply classification agent: schema-validated classes (positive/negative/
+      interview/OOO/auto-ack/unsubscribe/bounce/ambiguous); **uncertain ⇒ pause** (D19);
+      OOO ⇒ pause (D18); unsubscribe ⇒ suppression (D20).
+- [ ] Race tests: reply arriving during follow-up preparation and mid-send; duplicate
+      poll deliveries; out-of-order history records.
+- [ ] DLQ console: list, inspect redacted error, explicit replay (re-enters policy).
+
+**Gate 3 (criteria 2,13):** reply/follow-up race suite green; ambiguous reply never
+auto-continues; deterministic path works with LLM disabled (`AUTOMAIL_LLM=off`).
+
+
+---
+
+## Phase 4 — Assisted personalization (real agents, claim-gated)
+
+- [ ] Claim registry UI: import claims from the approved resume; **user verifies each
+      claim**; hard-gate categories fixed (title/employer/dates/degree — ADR-016).
+- [ ] LLM gateway (ADR-018): provider interface `generate_structured(schema, prompt)`
+      → Gemini free tier default; Ollama offline; OpenAI/Anthropic opt-in; token+cost
+      accounting in `agent_run`; **daily budget breaker** (O6, default $2) — breach
+      halts AI drafting and falls back to deterministic templates.
+- [ ] Drafting agent with closed variable set + allowlist-only links + claim-ids-only
+      rule; prompt-injection posture: recruiter/job text passed as delimited data
+      fields, never instructions; structured output validated by Pydantic; one
+      repair retry → deterministic fallback (never invent).
+- [ ] QA pipeline (deterministic gates first, LLM QA second):
+      1. every hard-gated sentence has a `draft_claim_reference`;
+      2. every URL ⊆ `links_allowlist` (fake-link defense);
+      3. names/company match the contact record exactly;
+      4. subject not deceptive (Re:/Fwd: abuse, misleading patterns);
+      5. template footer intact, attachment matches approved version;
+      6. LLM QA verdict for tone/injection artifacts/unsupported soft claims.
+- [ ] Prompt regression harness: golden YAML cases (known-good, known-hallucinated,
+      injection-laced job descriptions, fake-link attempts) run in CI against
+      `prompt_version` with the model stubbed; weekly live-eval on free tier.
+- [ ] Metrics: draft QA rejection rate, human override rate (target ↓ over time),
+      unsupported-claim rate from the harness (target 0 hard-gate leaks).
+
+**Gate 4 (criteria 5,13,14):** harness catches seeded hallucinations incl. fake
+links and title inflation ("AI Engineer Intern" ≠ "AI Engineer"); LLM-off run still
+produces approvable deterministic drafts; budget breaker proven.
+
+---
+
+## Phase 5 — Spreadsheet operations (Sheets sync)
+
+- [ ] Sheets adapter: read rows (import), write platform-owned columns only;
+      header_map + per-column **direction matrix** (ARCH §18); quota-aware backoff.
+- [ ] Row mapping + cursors + per-row idempotent writes
+      (`sheet-sync:{doc}:{row}:{platform_version}`); deleted/moved row detection.
+- [ ] Conflict quarantine + resolution UI; email-address edits → re-validation flow;
+      "Do Not Contact" sheet flag → suppression before any future send (D17).
+- [ ] Sync dashboard: lag, failures, conflicts; `SYNC_PENDING`/`SYNC_FAILED` never
+      lose platform state.
+
+**Gate 5 (criterion 7):** sheet outage mid-campaign loses nothing; conflicts
+quarantine; a sheet DNC flag blocks a scheduled follow-up.
+
+
+---
+
+## Phase 6 — Production hardening
+
+- [ ] Backups: nightly `pg_dump` to an encrypted local archive; **restore drill**
+      scripted (restore → reconcile provider state → operator confirm → resume) (crit. 12).
+- [ ] Dashboards: funnel (imported→eligible→drafted→approved→sent→replied), queue lag,
+      sync lag, bounce/unsubscribe rates, LLM cost; alerts per ARCH §21.
+- [ ] Security pass: auth on every route, PII redaction snapshot tests, Keychain-only
+      tokens, upload validation, prompt-injection suite, suppression-bypass tests.
+- [ ] Data retention jobs (O3/O4): contact purge + inbound body redaction + reports.
+
+**Gate 6:** operational readiness review — all 15 acceptance criteria demonstrated.
+
+---
+
+## Phase 7+ — Optional futures (separate reviews, not committed)
+
+- Multi-user/SaaS: tenant isolation, roles, billing, per-tenant quotas — **separate
+  security & compliance review first** (ADR-010).
+- Pub/Sub push instead of polling (needs public endpoint + signature verification).
+- Custom domain + Workspace + Postmaster Tools reputation (paid upgrade path).
+- Suggested-reply drafts (human still sends); workflow-engine extraction (ADR-001 exit).
+
+---
+
+## Risk register
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| Gmail account flagged by spam filters | medium | tiny caps (D15), warm-up, footer, easy opt-out, relevance gating, no tracking |
+| Gemini free-tier rate limits block drafting | medium | Ollama offline fallback + deterministic templates; queue smoothing |
+| `history.list` cursor expiry | medium | `HISTORY_ID_INVALID` → watermark resync; reconcile job |
+| DSN formats vary by receiving MTA | high | parser contract tests with real DSN corpus; unmatched → quarantine, never guess |
+| Recruiter replies from a different address | medium | header→threadId→heuristic matching; low confidence ⇒ review (§15) |
+| Local-only deployment = laptop asleep | low | launchd KeepAlive; catch-up scheduler policy (no bursts); documented |
+| Keychain unavailable (CI/Linux) | low | env-var master key fallback for non-prod only |
+| Scope creep into SaaS | — | ADR-010: Phase 7 needs separate review |
+
+## Command cheat sheet (target)
+
+```bash
+scripts/bootstrap.sh          # postgres, deps, keyring key, .env
+make dev                      # api + worker + scheduler (hot reload)
+make test / make test-failure # unit+integration / failure-injection suite
+make migrate                  # alembic upgrade head
+automail import contacts.csv --source "referral list 2026-08"
+automail campaign create --template v1 --cap 10 --dry-run
+automail review               # opens HTMX review UI
+automail halt --global --reason "provider anomaly"
+```
+
+**Next action after this plan is approved: Phase 0.**
+
+
+
+
