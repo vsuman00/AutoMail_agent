@@ -1,6 +1,7 @@
 """Inbound polling: replies, DSN bounces, unsubscribe keywords (ARCH §12 step 9;
 ADR-011). Privacy rule: messages that don't match any outreach are NEVER stored
-or classified — the owner's personal inbox stays untouched.
+or classified — the owner's personal inbox stays untouched. Every terminal
+outcome (reply/unsubscribe/hard bounce) cancels pending follow-ups (ARCH §11.3).
 """
 
 import re
@@ -21,10 +22,11 @@ from app.db.models import (
     SuppressionEntry,
 )
 from app.domain import audit
-from app.domain.states import OutreachState
+from app.domain.states import FollowupState, OutreachState
 from app.providers.base import InboundMessage as InboundMsg
 from app.providers.base import InboundProvider
 from app.providers.errors import CursorExpiredError
+from app.services import followup_service
 
 UNSUBSCRIBE_RE = re.compile(
     r"\b(unsubscribe|stop ( emailing|these emails|contacting)|remove me|"
@@ -179,6 +181,9 @@ async def poll_once(
                     await _suppress(
                         session, contact_hash=member_hash, reason="hard_bounce", source="dsn"
                     )
+                await followup_service.cancel_all(
+                    session, target.id, FollowupState.CANCELLED_BOUNCE, "system:worker:inbound"
+                )
                 counts["hard_bounces"] += 1
             else:
                 counts["soft_bounces"] += 1
@@ -216,9 +221,18 @@ async def poll_once(
                         reason="unsubscribe",
                         source="reply_keyword",
                     )
+                await followup_service.cancel_all(
+                    session,
+                    outreach.id,
+                    FollowupState.CANCELLED_UNSUBSCRIBE,
+                    "system:worker:inbound",
+                )
                 counts["unsubscribes"] += 1
             else:
                 outreach.state = OutreachState.REPLIED
+                await followup_service.cancel_all(
+                    session, outreach.id, FollowupState.CANCELLED_REPLY, "system:worker:inbound"
+                )
                 counts["replies"] += 1
             session.add(
                 DeliveryEvent(

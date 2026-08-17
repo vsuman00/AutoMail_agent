@@ -30,6 +30,11 @@ class Campaign(Base):
     state: Mapped[str] = mapped_column(String(40), default="DRAFT")
     template_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("template_version.id"))
     sending_identity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sending_identity.id"))
+    # follow-up authorization (ARCH §11.3): deterministic template + delay + count
+    followup_template_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("template_version.id"), nullable=True
+    )
+    followup_delay_days: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     max_followups: Mapped[int] = mapped_column(Integer, default=1)
     daily_cap: Mapped[int] = mapped_column(Integer, default=5)
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False)

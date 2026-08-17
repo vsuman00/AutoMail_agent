@@ -17,6 +17,10 @@ class ProviderMessage:
     body: str
     rfc_message_id: str  # stable, platform-generated (ADR-007 reconciliation anchor)
     list_unsubscribe_mailto: str | None = None
+    # follow-up threading (ADR-011): set only for follow-ups
+    in_reply_to: str | None = None
+    references: tuple[str, ...] = ()
+    thread_id: str | None = None
 
 
 @dataclass(frozen=True)

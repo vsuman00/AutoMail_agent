@@ -24,7 +24,7 @@ from app.providers.mime import build_mime
 class GmailTransport(Protocol):
     """Synchronous Google API surface (wrapped in asyncio.to_thread)."""
 
-    def send_raw(self, raw: bytes) -> dict[str, Any]: ...
+    def send_raw(self, raw: bytes, *, thread_id: str | None = None) -> dict[str, Any]: ...
     def get_profile_history_id(self) -> str: ...
     def list_history(self, start_history_id: str) -> dict[str, Any]: ...
     def list_messages_since(self, after_epoch: int) -> tuple[list[str], str]: ...
@@ -68,7 +68,9 @@ class GmailProvider:
     async def submit(self, message: ProviderMessage, *, idempotency_key: str) -> ProviderResult:
         raw = build_mime(message)
         try:
-            resp = await asyncio.to_thread(self.transport.send_raw, raw)
+            resp = await asyncio.to_thread(
+                self.transport.send_raw, raw, thread_id=message.thread_id
+            )
         except Exception as exc:  # googleapiclient.errors.HttpError and network errors
             status = getattr(getattr(exc, "resp", None), "status", None)
             reason = getattr(exc, "reason", "") or str(exc)

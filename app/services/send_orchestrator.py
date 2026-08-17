@@ -19,11 +19,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
-from app.core.crypto import decrypt_str
+from app.core.crypto import decrypt_str, encrypt_str
 from app.db.models import (
     Approval,
     Campaign,
     CampaignContact,
+    CandidateClaim,
+    CandidateProfile,
+    Company,
     Contact,
     DeliveryEvent,
     Job,
@@ -33,11 +36,14 @@ from app.db.models import (
     SendAttempt,
     SendingIdentity,
     SuppressionEntry,
+    TemplateVersion,
 )
 from app.domain import audit, ratelimit, safety
 from app.domain.hashing import content_hash
-from app.domain.states import OutreachState, SendAttemptResult
+from app.domain.states import FollowupState, OutreachState, SendAttemptResult
+from app.domain.templates import OPT_OUT_LINE, render_template
 from app.providers.base import EmailProvider, ProviderMessage
+from app.services import followup_service
 
 
 class GateError(RuntimeError):
@@ -242,6 +248,10 @@ async def execute_send(
         outreach.thread_id = result.thread_id
         if identity.first_send_at is None:
             identity.first_send_at = now  # warm-up ramp anchor (D15)
+        # ARCH §11.3: plan the conditional follow-up inside the same transaction
+        await followup_service.schedule_followup(
+            session, outreach=outreach, campaign=campaign, contact=contact, clock=clock
+        )
         session.add(
             DeliveryEvent(
                 outreach_id=outreach.id,
@@ -282,6 +292,291 @@ async def execute_send(
         session,
         actor="system:worker:send",
         action=f"send.{attempt.result}",
+        entity_type="outreach",
+        entity_id=outreach.id,
+        correlation={"campaign_id": str(campaign.id)},
+        detail={"attempt_id": str(attempt.id), "error_class": result.error_class},
+    )
+    await session.commit()
+    return attempt
+
+
+def _first_name(display_name: str) -> str:
+    """Mirror of drafting_service._first_name (kept private there)."""
+    parts = display_name.strip().split()
+    return parts[0] if parts else "there"
+
+
+async def execute_followup_send(
+    session: AsyncSession,
+    *,
+    outreach_id: uuid.UUID,
+    provider: EmailProvider,
+    fernet: Fernet,
+    clock: Clock,
+    recipient_allowlist: frozenset[str] | None = None,
+) -> SendAttempt:
+    """Follow-up gate (ARCH §11.3). Follow-ups are pre-authorized by the campaign's
+    follow-up policy (linted template + delay + max count) — there is NO per-draft
+    human approval. Race safety: the outreach must still be PROVIDER_ACCEPTED; if a
+    reply/bounce/unsubscribe landed first, the plan is cancelled and the job
+    dead-letters instead of sending into a dead thread."""
+    outreach = await session.scalar(
+        select(Outreach).where(Outreach.id == outreach_id).with_for_update()
+    )
+    if outreach is None:
+        raise GateError("outreach_missing")
+    replay = await session.scalar(
+        select(SendAttempt).where(
+            SendAttempt.outreach_id == outreach.id,
+            SendAttempt.stage == "followup_1",
+            SendAttempt.result == SendAttemptResult.ACCEPTED,
+        )
+    )
+    if replay is not None:
+        return replay  # idempotent replay — no second provider call
+
+    followup = await followup_service.active_followup(session, outreach.id)
+    if followup is None:
+        raise GateError("no_due_followup")
+    if outreach.state != OutreachState.PROVIDER_ACCEPTED:
+        # Lost the race with the inbound worker (reply/bounce/unsubscribe).
+        await followup_service.cancel_all(
+            session, outreach.id, FollowupState.CANCELLED_REPLY, "system:worker:followup"
+        )
+        await session.commit()
+        raise GateError("outreach_not_accepting_followup")
+
+    member = await session.get(CampaignContact, outreach.campaign_contact_id)
+    campaign = await session.get(Campaign, member.campaign_id) if member else None
+    contact = await session.get(Contact, member.contact_id) if member else None
+    identity = (
+        await session.get(SendingIdentity, campaign.sending_identity_id) if campaign else None
+    )
+    if member is None or campaign is None or contact is None or identity is None:
+        raise GateError("broken_reference_chain")
+
+    followup_template = (
+        await session.get(TemplateVersion, campaign.followup_template_version_id)
+        if campaign.followup_template_version_id
+        else None
+    )
+    if (
+        followup_template is None
+        or followup_template.lint_status != "passed"
+        or not followup_template.active
+    ):
+        raise GateError("followup_template_not_authorized")
+
+    now = clock.now()
+    sender = decrypt_str(fernet, identity.email_enc)
+    recipient = decrypt_str(fernet, contact.email_enc)
+    if recipient_allowlist is not None and recipient not in recipient_allowlist:
+        raise GateError("recipient_not_in_staging_allowlist")  # D23
+    suppressed = await session.scalar(
+        select(SuppressionEntry.id).where(
+            SuppressionEntry.email_hash == contact.normalized_email_hash,
+            SuppressionEntry.active.is_(True),
+        )
+    )
+    if suppressed is not None:
+        raise GateError("suppressed")
+    halts = await safety.halted_scopes(session, identity_id=identity.id, campaign_id=campaign.id)
+    if halts:
+        raise GateError(f"safety_halt:{','.join(halts)}")
+    if campaign.state != "RUNNING":
+        raise GateError(f"campaign_not_running:{campaign.state}")
+    if identity.health != "healthy":
+        raise GateError(f"identity_not_healthy:{identity.health}")
+    if not identity.physical_postal_address_enc:
+        raise GateError("sender_postal_address_missing")
+    if outreach.followup_count >= campaign.max_followups:
+        await followup_service.cancel_all(
+            session, outreach.id, FollowupState.CANCELLED_POLICY, "system:worker:followup"
+        )
+        await session.commit()
+        raise GateError("followup_limit_reached")
+
+    buckets = ratelimit.bucket_keys(
+        identity_id=identity.id,
+        identity_capacity=ratelimit.identity_daily_capacity(
+            first_send_at=identity.first_send_at,
+            override=identity.daily_cap_override,
+            now=now,
+        ),
+        campaign_id=campaign.id,
+        campaign_cap=campaign.daily_cap,
+        domain=recipient.rsplit("@", 1)[-1],
+        day=now.date(),
+    )
+    ok, remaining = await ratelimit.consume_tokens(session, buckets)
+    if not ok:
+        raise RateLimitExceeded("daily cap reached — requeue next window")
+
+    # Same rendering context as drafting_service.generate_draft
+    profile = await session.scalar(
+        select(CandidateProfile).where(CandidateProfile.user_id == identity.user_id)
+    )
+    claim = (
+        await session.scalar(
+            select(CandidateClaim)
+            .where(
+                CandidateClaim.profile_id == profile.id,
+                CandidateClaim.status == "active",
+                CandidateClaim.verified_by_user.is_(True),
+            )
+            .order_by(CandidateClaim.created_at)
+            .limit(1)
+        )
+        if profile is not None
+        else None
+    )
+    company = await session.get(Company, contact.company_id) if contact.company_id else None
+    values = {
+        "recipient_first_name": _first_name(contact.display_name),
+        "recipient_name": contact.display_name or "there",
+        "company_name": company.name if company else "your team",
+        "role_title": contact.job_title or "the role",
+        "sender_name": identity.display_name,
+        "sender_headline": profile.headline if profile else "",
+        "claim_sentence": claim.claim_text if claim else "",
+        "sender_address": decrypt_str(fernet, identity.physical_postal_address_enc or ""),
+        "opt_out_line": OPT_OUT_LINE,
+    }
+    subject = render_template(followup_template.subject_tpl, values)
+    body = render_template(followup_template.body_tpl, values)
+
+    session.add(
+        MessageDraft(
+            outreach_id=outreach.id,
+            stage="followup_1",
+            subject_enc=encrypt_str(fernet, subject),
+            body_enc=encrypt_str(fernet, body),
+            content_hash=content_hash(
+                subject=subject,
+                body=body,
+                attachment_ids=[],
+                sender=sender,
+                recipient=recipient,
+            ),
+            origin="deterministic",
+            qa_status="passed",
+            warnings=[],
+        )
+    )
+    attempt = SendAttempt(
+        outreach_id=outreach.id,
+        stage="followup_1",
+        idempotency_key=f"followup_1:{outreach.id}",
+        gate_snapshot={
+            "checks": [
+                "followup_authorized",
+                "not_suppressed",
+                "controls_clear",
+                "campaign_running",
+                "identity_healthy",
+                "address_set",
+                "followup_limit_ok",
+                "rate_ok",
+            ],
+            "bucket_remaining": remaining,
+            "at": now.isoformat(),
+        },
+    )
+    session.add(attempt)
+    outreach.state = OutreachState.SENDING
+    await session.flush()  # materialize attempt.id for the outbox payload
+    session.add(
+        OutboxEvent(
+            kind="followup.authorized",
+            payload={"outreach_id": str(outreach.id), "attempt_id": str(attempt.id)},
+            occurred_at=now,
+        )
+    )
+    await session.commit()  # gate committed — provider call happens outside the tx
+
+    result = await provider.submit(
+        ProviderMessage(
+            to=recipient,
+            from_address=sender,
+            from_name=identity.display_name,
+            subject=subject,
+            body=body,
+            rfc_message_id=outreach.rfc_message_id,
+            list_unsubscribe_mailto=sender,
+            in_reply_to=outreach.rfc_message_id,
+            references=(outreach.rfc_message_id,),
+            thread_id=outreach.thread_id,
+        ),
+        idempotency_key=attempt.idempotency_key,
+    )
+
+    if result.kind == "retryable":
+        # Provider asked us to back off (429/5xx) — revert to PROVIDER_ACCEPTED so
+        # the gate still recognizes the outreach as follow-up-eligible on retry
+        # (reverting to SCHEDULED would read as a lost race and cancel the plan).
+        # The attempt is deleted so a fresh idempotent attempt is created next run.
+        outreach.state = OutreachState.PROVIDER_ACCEPTED
+        await session.delete(attempt)
+        await session.commit()
+        raise RateLimitExceeded(
+            f"provider retryable: {result.error_class}",
+            retry_after=timedelta(seconds=result.retry_after_seconds)
+            if result.retry_after_seconds
+            else None,
+        )
+
+    attempt.result = {
+        "accepted": SendAttemptResult.ACCEPTED,
+        "rejected": SendAttemptResult.REJECTED,
+        "timeout": SendAttemptResult.TIMEOUT_UNKNOWN,
+    }[result.kind]
+    attempt.error_class = result.error_class
+    attempt.provider_request_id = result.provider_request_id
+    if result.kind == "accepted":
+        outreach.state = OutreachState.PROVIDER_ACCEPTED
+        outreach.followup_count += 1
+        followup.state = FollowupState.SENT
+        session.add(
+            DeliveryEvent(
+                outreach_id=outreach.id,
+                kind="followup_accepted",
+                provider=provider.name,
+                external_key=result.provider_request_id or attempt.idempotency_key,
+            )
+        )
+    elif result.kind == "rejected":
+        outreach.state = OutreachState.PROVIDER_REJECTED
+        if result.error_class in ("auth", "permission"):
+            # ARCH §14 tripwire: auth failure auto-stops the identity (criterion 10)
+            identity.health = "auth_failed" if result.error_class == "auth" else "halted"
+            await safety.set_halt(
+                session,
+                scope="identity",
+                scope_id=identity.id,
+                reason=f"provider_{result.error_class}_failure",
+                set_by="system:tripwire",
+            )
+    else:
+        outreach.state = OutreachState.PROVIDER_OUTCOME_UNKNOWN
+        # ADR-007: schedule reconciliation — the ONLY way this resolves.
+        await session.execute(
+            pg_insert(Job)
+            .values(
+                queue="reconcile",
+                payload={"outreach_id": str(outreach.id), "attempt_id": str(attempt.id)},
+                idempotency_key=f"job:reconcile:{outreach.id}:{attempt.id}",
+                correlation_id=outreach.id,
+                run_at=now + timedelta(minutes=5),
+                visible_at=now + timedelta(minutes=5),
+                max_attempts=4,
+            )
+            .on_conflict_do_nothing(index_elements=["idempotency_key"])
+        )
+    await audit.record(
+        session,
+        actor="system:worker:followup",
+        action=f"followup.{attempt.result}",
         entity_type="outreach",
         entity_id=outreach.id,
         correlation={"campaign_id": str(campaign.id)},

@@ -19,6 +19,10 @@ def build_mime(message: ProviderMessage, *, date_ts: float | None = None) -> byt
     mime["Message-ID"] = message.rfc_message_id
     if date_ts is not None:
         mime["Date"] = formatdate(date_ts, localtime=False)
+    if message.in_reply_to:
+        mime["In-Reply-To"] = message.in_reply_to
+    if message.references:
+        mime["References"] = " ".join(message.references)
     if message.list_unsubscribe_mailto:
         # RFC 2369 — mailto form (one-click HTTPS deferred, DECISIONS D20)
         mime["List-Unsubscribe"] = f"<mailto:{message.list_unsubscribe_mailto}?subject=unsubscribe>"

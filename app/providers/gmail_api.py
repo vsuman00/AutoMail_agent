@@ -41,8 +41,10 @@ class GoogleApiTransport:
         creds = _creds_from_keychain(refresh_token, client_secret_path)
         self._svc: Any = build("gmail", "v1", credentials=creds, cache_discovery=False)
 
-    def send_raw(self, raw: bytes) -> dict[str, Any]:
-        body = {"raw": base64.urlsafe_b64encode(raw).decode()}
+    def send_raw(self, raw: bytes, *, thread_id: str | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"raw": base64.urlsafe_b64encode(raw).decode()}
+        if thread_id:
+            body["threadId"] = thread_id  # keep follow-ups in the same thread
         resp: dict[str, Any] = self._svc.users().messages().send(userId="me", body=body).execute()
         return resp
 
