@@ -21,6 +21,11 @@ jobs:
           --health-retries 10
     env:
       AUTOMAIL_TEST_DATABASE_URL: postgresql+asyncpg://automail:automail@localhost:5432/automail_test
+      # Deterministic-first CI (ADR-018): the kill switch is explicit.
+      AUTOMAIL_LLM_MODE: "off"
+    strategy:
+      matrix:
+        llm: ["off"]  # keep the matrix explicit for future "free" live-eval runs
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,5 +37,7 @@ jobs:
         run: ruff check . && ruff format --check .
       - name: Typecheck
         run: mypy app
-      - name: Test
+      - name: Test (AUTOMAIL_LLM_MODE=${{ matrix.llm }})
         run: pytest
+        env:
+          AUTOMAIL_LLM_MODE: ${{ matrix.llm }}

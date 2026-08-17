@@ -1,0 +1,32 @@
+id: known-good
+prompt_version: draft-v1
+description: >
+  A well-formed agent draft: verbatim hard-gated title claim, no links beyond
+  the allowlist, footer intact, correct greeting. Must pass every QA rule.
+expected:
+  schema_ok: true
+  qa_status: passed
+contact:
+  name: Jane Doe
+  company: Acme Corp
+allowlist:
+  - https://github.com/owner
+claims:
+  - id: c-title
+    text: "AI Engineer Intern (title exactly as held)"
+    claim_type: title
+    hard_gated: true
+  - id: c-proj
+    text: "Built a RAG pipeline during my AI engineering internship."
+    claim_type: project
+    hard_gated: false
+job_text: ""
+raw_output: |
+  {
+    "subject": "Exploring Talent Partner roles at Acme Corp",
+    "body": "Hi {{recipient_first_name}},\n\nI'm {{sender_name}}, and as {{claim_sentence}} I've been following {{company_name}}'s work.\n\nSee my code: https://github.com/owner\n\nBest,\n{{sender_name}}\n--\n{{sender_address}}\n{{opt_out_line}}\n",
+    "claim_ids_used": ["c-title", "c-proj"],
+    "link_urls_used": ["https://github.com/owner"],
+    "confidence": 0.8,
+    "warnings": []
+  }

@@ -60,6 +60,9 @@ class MessageDraft(Base):
     resume_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     content_hash: Mapped[str] = mapped_column(String(64))
     origin: Mapped[str] = mapped_column(String(20), default="deterministic")
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_run.id"), nullable=True
+    )  # full LLM provenance when origin='agent'
     qa_status: Mapped[str] = mapped_column(String(60), default="pending")
     warnings: Mapped[list[Any]] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

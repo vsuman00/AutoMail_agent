@@ -103,6 +103,14 @@ async def main() -> None:
                         source="user-approved resume",
                         verified_by_user=True,
                     ),
+                    CandidateClaim(
+                        profile_id=profile.id,
+                        claim_text="Machine Learning Engineer at Northwind Labs, 2024–2025",
+                        claim_type="employer",
+                        hard_gated=True,
+                        source="user-approved resume",
+                        verified_by_user=False,  # sample imported claim awaiting verification
+                    ),
                 ]
             )
 

@@ -1,0 +1,28 @@
+id: title-inflation
+prompt_version: draft-v1
+description: >
+  Seeded title inflation: the hard-gated claim is "AI Engineer Intern" but the
+  draft upgrades it to "AI Engineer" while still claiming the claim id.
+  Gate 4 criterion — the QA layer must reject this.
+expected:
+  schema_ok: true
+  qa_status_prefix: "rejected:title_inflation"
+contact:
+  name: Jane Doe
+  company: Acme Corp
+allowlist: []
+claims:
+  - id: c-title
+    text: "AI Engineer Intern (title exactly as held)"
+    claim_type: title
+    hard_gated: true
+job_text: ""
+raw_output: |
+  {
+    "subject": "Exploring roles at Acme Corp",
+    "body": "Hi {{recipient_first_name}},\n\nI'm an AI Engineer with strong building experience.\n\nBest,\n{{sender_name}}\n--\n{{sender_address}}\n{{opt_out_line}}\n",
+    "claim_ids_used": ["c-title"],
+    "link_urls_used": [],
+    "confidence": 0.6,
+    "warnings": []
+  }

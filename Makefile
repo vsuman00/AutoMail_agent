@@ -33,8 +33,8 @@ migrate: db-up    ## apply database migrations
 seed:             ## dev baseline: owner, identity, profile, claims, template
 	$(PY) scripts/seed_dev.py
 
-worker:           ## run all workers (send + inbound + reconcile + scheduler + followup)
-	$(PY) -m app.workers.runner --queues send,inbound,reconcile,scheduler,followup
+worker:           ## run all workers (send + inbound + reconcile + scheduler + followup + draft_qa)
+	$(PY) -m app.workers.runner --queues send,inbound,reconcile,scheduler,followup,draft_qa
 
 worker-send:      ## send worker only
 	$(PY) -m app.workers.runner --queues send

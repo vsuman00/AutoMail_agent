@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app import __version__
-from app.api.routes import health, ui, ui_campaigns, ui_drafts
+from app.api.routes import health, ui, ui_campaigns, ui_claims, ui_drafts
 from app.core.clock import SystemClock
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -31,6 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ui.router)
     app.include_router(ui_campaigns.router)
     app.include_router(ui_drafts.router)
+    app.include_router(ui_claims.router)
 
     @app.middleware("http")
     async def token_auth(

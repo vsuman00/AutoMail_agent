@@ -1,0 +1,20 @@
+id: schema-failure
+prompt_version: draft-v1
+description: >
+  The model output is not valid JSON at all. Even after the one repair retry the
+  stub keeps returning garbage, so the gateway must raise LlmOutputError — the
+  drafting service then falls back to the deterministic draft (never invent).
+expected:
+  schema_ok: false
+contact:
+  name: Jane Doe
+  company: Acme Corp
+allowlist: []
+claims:
+  - id: c-proj
+    text: "Built a RAG pipeline during my AI engineering internship."
+    claim_type: project
+    hard_gated: false
+job_text: ""
+raw_output: |
+  Here is your email draft! Subject: something about roles... Best, Owner.

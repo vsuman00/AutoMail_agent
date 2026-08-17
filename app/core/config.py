@@ -14,6 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 Environment = Literal["dev", "staging", "prod"]
 LlmMode = Literal["off", "free", "paid"]
 ProviderKind = Literal["fake", "gmail"]
+LlmProviderName = Literal["gemini", "ollama", "openai", "anthropic"]
 
 
 class Settings(BaseSettings):
@@ -24,6 +25,15 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     llm_mode: LlmMode = "off"
     llm_daily_budget_usd: float = 2.0
+    # LLM gateway (ADR-018): keys are all optional — `llm_mode='off'` is the default
+    # and never reads them. `gemini` uses Google AI Studio's OpenAI-compatible
+    # endpoint (free tier); `ollama` is fully offline.
+    llm_provider: LlmProviderName = "gemini"
+    gemini_api_key: str = ""
+    gemini_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    ollama_url: str = "http://localhost:11434"
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
     sending_enabled: bool = False
     gmail_configured: bool = False
     provider_kind: ProviderKind = "fake"

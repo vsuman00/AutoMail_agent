@@ -25,6 +25,7 @@ from app.db.models.provider import (
     ProviderConnection,
 )
 from app.db.models.reliability import (
+    AgentRun,
     AuditEvent,
     DeadLetterItem,
     IdempotencyRecord,
@@ -37,6 +38,7 @@ from app.db.models.sending import SafetyControl, SendingIdentity
 from app.db.models.user import UserAccount
 
 __all__ = [
+    "AgentRun",
     "Approval",
     "AuditEvent",
     "Campaign",

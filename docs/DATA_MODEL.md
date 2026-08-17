@@ -465,5 +465,27 @@ Migration `0005` landed the tables DATA_MODEL §9.2 had deferred to Phase 3:
 Still explicitly deferred (their phases): `spreadsheet_*` + `sync_*` (Phase 5),
 `agent_run` (Phase 4), `campaign_batch` (optional).
 
+---
+
+## 9.4 Amendments in v2.4 (Phase 4, 2026-08-18)
+
+Migration `0006` landed the table DATA_MODEL §9.2 had deferred to Phase 4:
+
+1. **`agent_run`** (ARCH §9.2 contract, ADR-018) — immutable LLM provenance:
+   `request_id` (unique), `agent`, `entity_id`, `input_snapshot_hash`, `output`
+   jsonb, `output_schema_version`, `model_id`, `prompt_version`, `confidence`
+   (numeric(4,3)), `warnings` jsonb, `evidence_refs` jsonb, `tokens_in`/`tokens_out`,
+   `cost_usd` (numeric(12,6)), `expires_at` (default now+7d), `created_at`.
+   The daily budget breaker sums `cost_usd` for the current clock day; rows are
+   persisted only for schema-validated AND QA-gated outputs — a rejected agent
+   attempt is rolled out via savepoint, never audited.
+2. **`message_draft.agent_run_id`** — nullable FK → `agent_run.id`; full provenance
+   when `origin='agent'`. `qa_status` values unchanged (`passed`/`warned`/
+   `rejected:{rule}`), now produced by the deterministic QA pipeline
+   (`draft_qa` worker queue) instead of only at draft creation.
+
+Still explicitly deferred (their phases): `spreadsheet_*` + `sync_*` (Phase 5),
+`campaign_batch` (optional).
+
 
 

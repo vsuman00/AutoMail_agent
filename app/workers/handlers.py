@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import SystemClock
 from app.core.config import Settings
-from app.core.crypto import get_fernet, get_pepper
+from app.core.crypto import decrypt_str, get_fernet, get_pepper
 from app.db.models import Job, ProviderConnection
 from app.providers.base import EmailProvider, InboundProvider
 from app.providers.fake import FakeProvider
@@ -126,6 +126,98 @@ async def handle_scheduler(
     )
 
 
+async def handle_draft_qa(
+    session: AsyncSession,
+    job: Job,
+    *,
+    settings: Settings,
+) -> None:
+    """Deterministic QA re-check for a draft (plan Phase 4 §2.5). Runs the full
+    rule set over the decrypted draft and persists the verdict (never approves —
+    the verdict is advisory to the send gate and the human reviewer). The send
+    gate refuses `rejected:*` drafts regardless (ARCH §11.2)."""
+    from app.agents.qa import check_draft_rules
+    from app.db.models import (
+        Campaign,
+        CampaignContact,
+        CandidateClaim,
+        CandidateProfile,
+        Company,
+        Contact,
+        DraftClaimReference,
+        MessageDraft,
+        Outreach,
+        SendingIdentity,
+    )
+    from app.domain import audit
+
+    draft = await session.get(MessageDraft, uuid.UUID(job.payload["draft_id"]))
+    if draft is None:
+        return  # draft deleted — nothing to QA
+    outreach = await session.get(Outreach, draft.outreach_id)
+    member = await session.get(CampaignContact, outreach.campaign_contact_id) if outreach else None
+    contact = await session.get(Contact, member.contact_id) if member else None
+    if outreach is None or contact is None:
+        return
+    campaign = (
+        await session.get(Campaign, uuid.UUID(job.payload["campaign_id"]))
+        if job.payload.get("campaign_id")
+        else None
+    )
+    identity = (
+        await session.get(SendingIdentity, campaign.sending_identity_id) if campaign else None
+    )
+    profile = await session.scalar(select(CandidateProfile).limit(1))
+    company = await session.get(Company, contact.company_id) if contact.company_id else None
+    claims = list(
+        (
+            await session.execute(
+                select(CandidateClaim).where(
+                    CandidateClaim.status == "active",
+                    CandidateClaim.verified_by_user.is_(True),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ref_ids = (
+        (
+            await session.execute(
+                select(DraftClaimReference.claim_id).where(DraftClaimReference.draft_id == draft.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    fernet = get_fernet(env=settings.env)
+    sender_address = (
+        decrypt_str(fernet, identity.physical_postal_address_enc or "") if identity else ""
+    )
+    check = check_draft_rules(
+        subject=decrypt_str(fernet, draft.subject_enc),
+        body=decrypt_str(fernet, draft.body_enc),
+        contact=contact,
+        company_name=company.name if company else "",
+        claims=claims,
+        claims_used_ids=[str(c) for c in ref_ids],
+        links_allowlist=list(profile.links_allowlist or []) if profile else [],
+        sender_address=sender_address,
+    )
+    if check.status != draft.qa_status or list(check.warnings) != list(draft.warnings):
+        draft.qa_status = check.status
+        draft.warnings = list(check.warnings)
+        await audit.record(
+            session,
+            actor="system:worker:draft_qa",
+            action="draft.qa",
+            entity_type="message_draft",
+            entity_id=draft.id,
+            correlation={"outreach_id": str(outreach.id)},
+            detail={"qa_status": check.status, "origin": draft.origin},
+        )
+
+
 async def handle_followup(
     session: AsyncSession,
     job: Job,
@@ -178,12 +270,16 @@ def build_handler(
     async def _followup(session: AsyncSession, job: Job) -> None:
         await handle_followup(session, job, settings=settings, send_provider=send_provider)
 
+    async def _draft_qa(session: AsyncSession, job: Job) -> None:
+        await handle_draft_qa(session, job, settings=settings)
+
     handlers: dict[str, Handler] = {
         "send": _send,
         "inbound": _inbound,
         "reconcile": _reconcile,
         "scheduler": _scheduler,
         "followup": _followup,
+        "draft_qa": _draft_qa,
     }
     if queue not in handlers:
         raise ValueError(f"unknown queue: {queue}")

@@ -155,9 +155,12 @@ async def campaign_action(
 async def _generate_drafts(
     db: AsyncSession, request: Request, campaign: Campaign, outreaches: list[Outreach]
 ) -> None:
+    from app.agents.gateway import Gateway, ProviderNotConfigured, provider_for
     from app.api.routes.ui import _fernet
+    from app.core.clock import SystemClock
     from app.db.models import CandidateClaim, CandidateProfile, Company
 
+    settings = request.app.state.settings
     fernet = _fernet(request)
     profile = await db.scalar(select(CandidateProfile).limit(1))
     tv = await db.get(TemplateVersion, campaign.template_version_id)
@@ -175,6 +178,16 @@ async def _generate_drafts(
         .scalars()
         .all()
     )
+    # Optional LLM drafting (ADR-018): only when enabled AND a provider is wired.
+    # A missing key / misconfigured provider silently falls back to deterministic.
+    gateway = None
+    if settings.llm_mode != "off":
+        try:
+            gateway = Gateway(
+                provider=provider_for(settings), settings=settings, clock=SystemClock()
+            )
+        except ProviderNotConfigured:
+            gateway = None  # no key wired — deterministic drafting continues
     for outreach in outreaches:
         member = await db.get(CampaignContact, outreach.campaign_contact_id)
         contact = await db.get(Contact, member.contact_id) if member else None
@@ -194,4 +207,6 @@ async def _generate_drafts(
             fernet=fernet,
             clock=request.app.state.clock,
             actor=ACTOR,
+            settings=settings,
+            gateway=gateway,
         )

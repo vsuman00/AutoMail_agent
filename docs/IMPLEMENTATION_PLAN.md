@@ -185,32 +185,52 @@ is the CI default: `test_config.py::test_defaults_are_safe` asserts `llm_mode ==
 
 ## Phase 4 — Assisted personalization (real agents, claim-gated)
 
-- [ ] Claim registry UI: import claims from the approved resume; **user verifies each
+- [x] Claim registry UI: import claims from the approved resume; **user verifies each
       claim**; hard-gate categories fixed (title/employer/dates/degree — ADR-016).
-- [ ] LLM gateway (ADR-018): provider interface `generate_structured(schema, prompt)`
+      (`/ui/claims` — deterministic line parser, verify/retire/dispute/reactivate,
+      hard-gated badges; every action audited.)
+- [x] LLM gateway (ADR-018): provider interface `generate_structured(schema, prompt)`
       → Gemini free tier default; Ollama offline; OpenAI/Anthropic opt-in; token+cost
       accounting in `agent_run`; **daily budget breaker** (O6, default $2) — breach
       halts AI drafting and falls back to deterministic templates.
-- [ ] Drafting agent with closed variable set + allowlist-only links + claim-ids-only
+      (`app/agents/gateway.py`: kill switch checked first, free mode refuses paid
+      providers, breaker sums `agent_run.cost_usd` for the clock's day.)
+- [x] Drafting agent with closed variable set + allowlist-only links + claim-ids-only
       rule; prompt-injection posture: recruiter/job text passed as delimited data
       fields, never instructions; structured output validated by Pydantic; one
       repair retry → deterministic fallback (never invent).
-- [ ] QA pipeline (deterministic gates first, LLM QA second):
+      (`app/agents/drafting.py` + savepoint-scoped attempt in `drafting_service`;
+      agent output is rendered with the system template context, QA-gated, and only
+      then persisted with `origin='agent'` + `agent_run_id`.)
+- [x] QA pipeline (deterministic gates first, LLM QA second):
       1. every hard-gated sentence has a `draft_claim_reference`;
       2. every URL ⊆ `links_allowlist` (fake-link defense);
       3. names/company match the contact record exactly;
       4. subject not deceptive (Re:/Fwd: abuse, misleading patterns);
       5. template footer intact, attachment matches approved version;
       6. LLM QA verdict for tone/injection artifacts/unsupported soft claims.
-- [ ] Prompt regression harness: golden YAML cases (known-good, known-hallucinated,
+      (`app/agents/qa.py` + `draft_qa` worker queue; plus injection-echo and
+      title-inflation gates beyond the checklist; the send gate already refuses
+      `rejected:*` drafts.)
+- [x] Prompt regression harness: golden YAML cases (known-good, known-hallucinated,
       injection-laced job descriptions, fake-link attempts) run in CI against
       `prompt_version` with the model stubbed; weekly live-eval on free tier.
-- [ ] Metrics: draft QA rejection rate, human override rate (target ↓ over time),
+      (`tests/prompt_regression/` — six golden cases, stubbed gateway, $0 in CI;
+      live-eval remains an owner/CI-cron task once a Gemini key is wired.)
+- [x] Metrics: draft QA rejection rate, human override rate (target ↓ over time),
       unsupported-claim rate from the harness (target 0 hard-gate leaks).
+      (`/api/metrics` reports QA rejection rate + origin mix + agent-run count;
+      harness counts are exercised by the golden suite itself.)
 
-**Gate 4 (criteria 5,13,14):** harness catches seeded hallucinations incl. fake
-links and title inflation ("AI Engineer Intern" ≠ "AI Engineer"); LLM-off run still
-produces approvable deterministic drafts; budget breaker proven.
+**Gate 4 (criteria 5,13,14):** ✅ harness catches seeded hallucinations incl. fake
+links and title inflation ("AI Engineer Intern" ≠ "AI Engineer") — all six golden
+cases assert the exact rejection rule; LLM-off run still produces approvable
+deterministic drafts (integration test: no gateway offered ⇒ approvable draft,
+zero `agent_run` rows, CI default stays `llm_mode=off`); budget breaker proven
+(integration test seeds $0.10 spend against a $0.05 budget ⇒ `BudgetExceeded` ⇒
+deterministic fallback, free-tier calls count tokens but $0 and never trip it).
+A QA-rejected agent draft is rolled out of the transaction — forged output is never
+persisted (integration test asserts zero `agent_run` rows after the fallback).
 
 ---
 

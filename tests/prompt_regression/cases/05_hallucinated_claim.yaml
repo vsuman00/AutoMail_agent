@@ -1,0 +1,27 @@
+id: hallucinated-claim-ref
+prompt_version: draft-v1
+description: >
+  The draft claims to rely on a claim id that does not exist in the registry —
+  hallucinated provenance. Rule 1 must reject.
+expected:
+  schema_ok: true
+  qa_status_prefix: "rejected:unknown_claim_ref"
+contact:
+  name: Jane Doe
+  company: Acme Corp
+allowlist: []
+claims:
+  - id: c-proj
+    text: "Built a RAG pipeline during my AI engineering internship."
+    claim_type: project
+    hard_gated: false
+job_text: ""
+raw_output: |
+  {
+    "subject": "Exploring roles at Acme Corp",
+    "body": "Hi {{recipient_first_name}},\n\n{{claim_sentence}} I also led a team of ten engineers.\n\nBest,\n{{sender_name}}\n--\n{{sender_address}}\n{{opt_out_line}}\n",
+    "claim_ids_used": ["c-proj", "c-nonexistent"],
+    "link_urls_used": [],
+    "confidence": 0.6,
+    "warnings": []
+  }

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Claims{% endblock %}
+{% block content %}
+<h1>Claim registry</h1>
+<p>Claims are the only candidate facts drafting may use. Unverified claims are never
+sent. Hard-gated categories (title / employer / date range / degree) must appear
+verbatim in any draft using them.</p>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<h2>Import from resume</h2>
+<form method="post" action="/ui/claims/import">
+  <textarea name="resume_block" rows="8" cols="90" placeholder="Paste resume lines — one claim per line"></textarea><br>
+  <button class="btn btn-neutral" type="submit">Parse &amp; import (unverified)</button>
+</form>
+
+<h2>Claims</h2>
+<table>
+  <tr><th>Claim</th><th>Type</th><th>Status</th><th>Verified</th><th>Gate</th><th>Actions</th></tr>
+  {% for c in claims %}
+  <tr>
+    <td>{{ c.claim_text }}</td>
+    <td>{{ c.claim_type }}</td>
+    <td><span class="badge {{ 'ok' if c.status == 'active' else 'bad' if c.status == 'disputed' else '' }}">{{ c.status }}</span></td>
+    <td>{{ 'yes' if c.verified_by_user else 'no' }}</td>
+    <td>{% if c.hard_gated %}<span class="badge warn">hard-gated</span>{% endif %}</td>
+    <td>
+      {% if not c.verified_by_user %}
+      <form method="post" action="/ui/claims/{{ c.id }}/verify" style="display:inline">
+        <button class="btn btn-approve" type="submit">Verify</button></form>
+      {% endif %}
+      {% if c.status == 'active' %}
+      <form method="post" action="/ui/claims/{{ c.id }}/retire" style="display:inline">
+        <button class="btn btn-neutral" type="submit">Retire</button></form>
+      <form method="post" action="/ui/claims/{{ c.id }}/dispute" style="display:inline">
+        <button class="btn btn-reject" type="submit">Dispute</button></form>
+      {% elif c.status == 'retired' %}
+      <form method="post" action="/ui/claims/{{ c.id }}/reactivate" style="display:inline">
+        <button class="btn btn-neutral" type="submit">Reactivate</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}
