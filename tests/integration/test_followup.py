@@ -104,7 +104,7 @@ async def test_reply_cancels_followup(db, base, fernet, pepper, clock) -> None:
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=connection, pepper=pepper, clock=clock
+        db, provider=provider, connection=connection, pepper=pepper, fernet=fernet, clock=clock
     )
     await db.commit()
     assert counts["replies"] == 1

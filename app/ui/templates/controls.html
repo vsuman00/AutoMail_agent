@@ -30,10 +30,38 @@ Resume requires typing <code>RESUME</code>.</p>
 </table>
 <h2>Dead-letter queue ({{ dlq|length }} open)</h2>
 <table>
-<tr><th>queue</th><th>entity</th><th>error</th><th>attempts</th><th>suggested action</th></tr>
+<tr><th>queue</th><th>entity</th><th>error</th><th>attempts</th><th>suggested action</th><th>replay</th></tr>
 {% for d in dlq %}
 <tr><td>{{ d.queue }}</td><td><code>{{ (d.entity_id|string)[:8] }}</code></td>
-<td class="error">{{ d.error_class }}</td><td>{{ d.attempts }}</td><td>{{ d.suggested_action }}</td></tr>
+<td class="error">{{ d.error_class }}</td><td>{{ d.attempts }}</td><td>{{ d.suggested_action }}</td>
+<td><form method="post" action="/ui/controls/dlq/{{ d.id }}/replay">
+<button class="btn" type="submit" title="re-enters the full policy gate">Replay</button>
+</form></td></tr>
+{% endfor %}
+</table>
+<h2>Paused for review ({{ paused|length }})</h2>
+<p>Low-confidence or ambiguous inbound — never auto-classified, never auto-continued (D19).
+Confirm attribution before anything else happens. Sender shown as a privacy hash.</p>
+<table>
+<tr><th>received</th><th>sender (hash)</th><th>classification</th><th>rationale</th><th>candidate outreach</th><th>resolve</th></tr>
+{% for p in paused %}
+<tr>
+  <td>{{ p.latest.received_at.strftime('%Y-%m-%d %H:%M') if p.latest else '—' }}</td>
+  <td><code>{{ (p.latest.from_hash)[:12] if p.latest else '—' }}</code></td>
+  <td>{{ p.latest.classification if p.latest else '—' }}</td>
+  <td>{{ p.latest.classification_rationale if p.latest and p.latest.classification_rationale else '—' }}</td>
+  <td><code>{{ (p.thread.outreach_id|string)[:8] if p.thread.outreach_id else 'none' }}</code></td>
+  <td>
+    <form method="post" action="/ui/controls/paused/{{ p.thread.id }}/resolve" style="display:inline-flex;gap:.5rem">
+      <select name="action">
+        <option value="mark_replied">mark replied</option>
+        <option value="mark_unsubscribe">unsubscribe + suppress</option>
+        <option value="ignore">ignore (close)</option>
+      </select>
+      <button class="btn btn-approve" type="submit">Apply</button>
+    </form>
+  </td>
+</tr>
 {% endfor %}
 </table>
 {% endblock %}

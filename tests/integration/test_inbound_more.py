@@ -55,7 +55,7 @@ async def test_soft_dsn_records_event_but_keeps_state(db, base, fernet, pepper, 
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     assert counts["soft_bounces"] == 1
     await db.refresh(ctx.outreach)
@@ -79,7 +79,7 @@ async def test_unmatched_dsn_quarantined_never_guessed(db, base, fernet, pepper,
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     assert counts["quarantined"] == 1
     await db.refresh(ctx.outreach)
@@ -102,7 +102,7 @@ async def test_unrelated_personal_mail_untouched(db, base, fernet, pepper, clock
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     assert counts["ignored"] == 1
     assert (
@@ -124,12 +124,12 @@ async def test_duplicate_poll_is_deduped(db, base, fernet, pepper, clock) -> Non
         )
     )
     await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     # provider redelivers (stale cursor replay)
     conn.history_id = "0"
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     assert counts["replies"] == 0 and counts["ignored"] == 1
 
@@ -148,7 +148,7 @@ async def test_cursor_expiry_falls_back_to_watermark(db, base, fernet, pepper, c
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     assert counts["replies"] == 1  # watermark path still caught it
     assert conn.history_id == "1"
@@ -159,7 +159,7 @@ async def test_first_poll_only_pins_cursor(db, base, fernet, pepper, clock) -> N
     provider.inbox.append(make_inbound(message_id="old", from_address="x@y.z"))
     conn = await _conn(db, base, history_id=None)
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     assert all(v == 0 for v in counts.values())
     assert conn.history_id == "1"  # history never imported

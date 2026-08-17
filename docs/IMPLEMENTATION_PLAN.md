@@ -155,23 +155,30 @@ staging allowlist. ruff + mypy-strict clean.
 
 ## Phase 3 — Durable follow-ups & reply intelligence
 
-- [ ] Scheduler: business-day computation with recipient tz chain
+- [x] Scheduler: business-day computation with recipient tz chain
       (contact.tz → region map → sender tz); **overdue-after-pause = reschedule to
       next allowed window, never burst**; DST-safe (store instant, evaluate wall clock
       at claim time); all time via clock abstraction.
-- [ ] Follow-up worker: lease → final preflight (reply/DSN/suppression re-check inside
+- [x] Follow-up worker: lease → final preflight (reply/DSN/suppression re-check inside
       gate tx) → send in thread (`threadId` + `In-Reply-To`/`References`).
-- [ ] Reply matching (ARCH §15): References → provider threadId → subject/participant
+- [x] Reply matching (ARCH §15): References → provider threadId → subject/participant
       heuristic; below threshold ⇒ `paused_review`.
-- [ ] Reply classification agent: schema-validated classes (positive/negative/
+- [x] Reply classification agent: schema-validated classes (positive/negative/
       interview/OOO/auto-ack/unsubscribe/bounce/ambiguous); **uncertain ⇒ pause** (D19);
-      OOO ⇒ pause (D18); unsubscribe ⇒ suppression (D20).
-- [ ] Race tests: reply arriving during follow-up preparation and mid-send; duplicate
+      OOO ⇒ pause (D18); unsubscribe ⇒ suppression (D20). (Tier A deterministic
+      classifier shipped; Tier B LLM verdict rides the Phase-4 gateway.)
+- [x] Race tests: reply arriving during follow-up preparation and mid-send; duplicate
       poll deliveries; out-of-order history records.
-- [ ] DLQ console: list, inspect redacted error, explicit replay (re-enters policy).
+- [x] DLQ console: list, inspect redacted error, explicit replay (re-enters policy).
 
-**Gate 3 (criteria 2,13):** reply/follow-up race suite green; ambiguous reply never
-auto-continues; deterministic path works with LLM disabled (`AUTOMAIL_LLM=off`).
+**Gate 3 (criteria 2,13):** ✅ **134/134 tests** — race suite green (incl.
+reply-while-DUE never sends, reply-after-send keeps truth, OOO reschedules without
+burst, ambiguous/low-confidence matches never auto-continue, out-of-order bounce wins,
+gate refuses stale DUE after pause); DLQ replay re-runs the full gate and is blocked a
+second time by an unchanged suppression; `conversation_thread` + classification
+columns landed (migration 0005); paused-review resolution UI (mark replied /
+unsubscribe+suppress / ignore) audited. ruff + mypy-strict clean. Deterministic path
+is the CI default: `test_config.py::test_defaults_are_safe` asserts `llm_mode == "off"`.
 
 
 ---

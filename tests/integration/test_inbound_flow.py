@@ -51,7 +51,7 @@ async def test_reply_marks_replied(db, base, fernet, pepper, clock) -> None:
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     await db.commit()
     assert counts["replies"] == 1
@@ -75,7 +75,7 @@ async def test_unsubscribe_keyword_suppresses_globally(db, base, fernet, pepper,
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     await db.commit()
     assert counts["unsubscribes"] == 1
@@ -107,7 +107,7 @@ async def test_hard_dsn_bounces_and_suppresses(db, base, fernet, pepper, clock) 
         )
     )
     counts = await inbound_service.poll_once(
-        db, provider=provider, connection=conn, pepper=pepper, clock=clock
+        db, provider=provider, connection=conn, pepper=pepper, fernet=fernet, clock=clock
     )
     await db.commit()
     assert counts["hard_bounces"] == 1

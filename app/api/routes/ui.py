@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import get_fernet, get_pepper
@@ -127,7 +127,7 @@ async def import_upload(
 
 @router.get("/ui/controls", response_class=HTMLResponse)
 async def controls(request: Request, db: Db) -> HTMLResponse:
-    from app.db.models import SendingIdentity
+    from app.db.models import ConversationThread, InboundMessage, SendingIdentity
 
     controls_rows = (await db.execute(select(SafetyControl))).scalars().all()
     dlq_rows = (
@@ -136,10 +136,33 @@ async def controls(request: Request, db: Db) -> HTMLResponse:
         .all()
     )
     identities = (await db.execute(select(SendingIdentity))).scalars().all()
+    paused_threads = (
+        (
+            await db.execute(
+                select(ConversationThread).where(ConversationThread.state == "paused_review")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    paused_detail: list[dict[str, Any]] = []
+    for thread in paused_threads:
+        latest: InboundMessage | None = await db.scalar(
+            select(InboundMessage)
+            .where(InboundMessage.conversation_thread_id == thread.id)
+            .order_by(InboundMessage.received_at.desc())
+            .limit(1)
+        )
+        paused_detail.append({"thread": thread, "latest": latest})
     return render(
         request,
         "controls.html",
-        {"controls": controls_rows, "dlq": dlq_rows, "identities": identities},
+        {
+            "controls": controls_rows,
+            "dlq": dlq_rows,
+            "identities": identities,
+            "paused": paused_detail,
+        },
     )
 
 
@@ -191,4 +214,135 @@ async def resume(
             cleared_by=ACTOR,
         )
         await db.commit()
+    return _redirect("/ui/controls")
+
+
+@router.post("/ui/controls/paused/{thread_id}/resolve")
+async def resolve_paused(
+    request: Request,
+    db: Db,
+    fernet: FernetDep,
+    thread_id: uuid.UUID,
+    action: Annotated[str, Form()],
+) -> RedirectResponse:
+    """Human resolution of a paused_review thread (ARCH §15 item 4; D19/D20).
+    mark_replied: confirms attribution → REPLIED + cancel follow-ups.
+    mark_unsubscribe: attribution + suppression → DO_NOT_CONTACT.
+    ignore: close the thread; outreach untouched."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from app.db.models import CampaignContact, Contact, ConversationThread, SuppressionEntry
+    from app.domain import audit
+    from app.domain.states import FollowupState, OutreachState
+    from app.services import followup_service
+
+    thread: ConversationThread | None = await db.get(ConversationThread, thread_id)
+    if thread is None or thread.state != "paused_review":
+        return _redirect("/ui/controls")
+    if action == "ignore":
+        thread.state = "closed"
+        await audit.record(
+            db,
+            actor=ACTOR,
+            action="paused_review.ignored",
+            entity_type="conversation_thread",
+            entity_id=thread.id,
+        )
+        await db.commit()
+        return _redirect("/ui/controls")
+
+    if thread.outreach_id is None:
+        # No candidate to attribute to — only `ignore` is available.
+        return _redirect("/ui/controls")
+
+    outreach: Outreach | None = await db.get(Outreach, thread.outreach_id)
+    if outreach is None:
+        thread.state = "closed"
+        await db.commit()
+        return _redirect("/ui/controls")
+
+    if action == "mark_replied":
+        outreach.state = OutreachState.REPLIED
+        await followup_service.cancel_all(db, outreach.id, FollowupState.CANCELLED_REPLY, ACTOR)
+        thread.state = "active"
+        recorded_action = "paused_review.confirmed_reply"
+    elif action == "mark_unsubscribe":
+        outreach.state = OutreachState.DO_NOT_CONTACT
+        member = await db.get(CampaignContact, outreach.campaign_contact_id)
+        contact = await db.get(Contact, member.contact_id) if member else None
+        if contact is not None:
+            await db.execute(
+                pg_insert(SuppressionEntry)
+                .values(
+                    email_hash=contact.normalized_email_hash,
+                    scope="email",
+                    reason="unsubscribe",
+                    source="paused_review_resolution",
+                    created_by=ACTOR,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=["email_hash"],
+                    index_where=text("active"),
+                )
+            )
+        await followup_service.cancel_all(
+            db, outreach.id, FollowupState.CANCELLED_UNSUBSCRIBE, ACTOR
+        )
+        thread.state = "active"
+        recorded_action = "paused_review.confirmed_unsubscribe"
+    else:
+        return _redirect("/ui/controls")
+
+    await audit.record(
+        db,
+        actor=ACTOR,
+        action=recorded_action,
+        entity_type="conversation_thread",
+        entity_id=thread.id,
+        detail={"outreach_id": str(outreach.id)},
+    )
+    await db.commit()
+    return _redirect("/ui/controls")
+
+
+@router.post("/ui/controls/dlq/{item_id}/replay")
+async def replay_dlq(request: Request, db: Db, item_id: uuid.UUID) -> RedirectResponse:
+    """Explicit replay (plan Phase 3 §1.6): the dead job is re-created under a new
+    idempotency key and RE-ENTERS POLICY — the handler re-runs the full gate tx."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from app.db.models import Job
+    from app.domain import audit
+
+    item: DeadLetterItem | None = await db.get(DeadLetterItem, item_id)
+    if item is None or item.state != "open":
+        return _redirect("/ui/controls")
+    job: Job | None = await db.get(Job, item.job_id)
+    if job is None:
+        item.state = "discarded"
+        item.suggested_action = "source job missing — cannot replay"
+        await db.commit()
+        return _redirect("/ui/controls")
+    attempt = item.attempts + 1
+    await db.execute(
+        pg_insert(Job)
+        .values(
+            queue=job.queue,
+            payload=job.payload,
+            idempotency_key=f"dlq-replay:{item.id}:{attempt}",
+            correlation_id=job.correlation_id,
+        )
+        .on_conflict_do_nothing(index_elements=["idempotency_key"])
+    )
+    item.state = "replayed"
+    item.suggested_action = f"replayed (attempt {attempt}) — re-enters policy"
+    await audit.record(
+        db,
+        actor=ACTOR,
+        action="dlq.replayed",
+        entity_type="dead_letter_item",
+        entity_id=item.id,
+        detail={"queue": job.queue, "attempt": attempt},
+    )
+    await db.commit()
     return _redirect("/ui/controls")

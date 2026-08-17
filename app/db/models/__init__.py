@@ -18,7 +18,12 @@ from app.db.models.messaging import (
     TemplateVersion,
 )
 from app.db.models.outreach import DeliveryEvent, FollowupSchedule, Outreach, SendAttempt
-from app.db.models.provider import InboundMessage, InboxEvent, ProviderConnection
+from app.db.models.provider import (
+    ConversationThread,
+    InboundMessage,
+    InboxEvent,
+    ProviderConnection,
+)
 from app.db.models.reliability import (
     AuditEvent,
     DeadLetterItem,
@@ -42,6 +47,7 @@ __all__ = [
     "Company",
     "Contact",
     "ContactAttribute",
+    "ConversationThread",
     "DeadLetterItem",
     "DeliveryEvent",
     "DraftClaimReference",

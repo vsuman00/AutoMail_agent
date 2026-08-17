@@ -439,5 +439,31 @@ Still explicitly deferred (their phases): `conversation_thread` + `followup_sche
 `ProviderMessage` carries the `List-Unsubscribe` mailto (set in RFC 822 headers,
 DECISIONS D20).
 
+---
+
+## 9.3 Amendments in v2.3 (Phase 3, 2026-08-18)
+
+Migration `0005` landed the tables DATA_MODEL §9.2 had deferred to Phase 3:
+
+1. **`conversation_thread`** — reply-match tracking (ARCH §15). Columns:
+   `id`, `outreach_id` (nullable — matched lazily), `provider_thread_id`
+   **unique**, `state` (`active` | `paused_review` | `closed`), `created_at`.
+   Low-confidence or ambiguous inbound lands here with `state='paused_review'`
+   and is never auto-classified (D19).
+2. **`inbound_message` additions** — `conversation_thread_id` (FK →
+   `conversation_thread`), `classification_confidence` (numeric(4,3)),
+   `classification_rationale` (text). The existing `thread_id` column remains
+   the raw provider thread string. Classification values expanded to:
+   `reply`, `unsubscribe`, `ooo`, `bounce_unmatched`, `ambiguous`,
+   `dsn_unmatched`, `dsn_hard`, `dsn_soft`.
+3. **`followup_schedule`** + campaign follow-up policy columns
+   (`campaign.followup_template_version_id`, `campaign.followup_delay_days`)
+   landed one migration earlier (`0004`, Phase 3a) — see ARCH §11.3.
+4. `ProviderMessage` gained follow-up threading fields (`in_reply_to`,
+   `references`, `thread_id`); `GmailTransport.send_raw` accepts `thread_id`.
+
+Still explicitly deferred (their phases): `spreadsheet_*` + `sync_*` (Phase 5),
+`agent_run` (Phase 4), `campaign_batch` (optional).
+
 
 

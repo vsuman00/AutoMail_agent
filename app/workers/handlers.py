@@ -62,6 +62,7 @@ async def handle_inbound(
         provider=provider,
         connection=connection,
         pepper=get_pepper(env=settings.env),
+        fernet=get_fernet(env=settings.env),
         clock=SystemClock(),
     )
 
@@ -139,6 +140,9 @@ async def handle_followup(
             provider=send_provider,
             fernet=get_fernet(env=settings.env),
             clock=SystemClock(),
+            recipient_allowlist=(
+                frozenset(settings.staging_allowlist) if settings.env == "staging" else None
+            ),  # D23: staging follow-ups respect the allowlist too
         )
     except (send_orchestrator.GateError, send_orchestrator.UnknownOutcomeError) as exc:
         raise PermanentJobError(str(exc)) from exc

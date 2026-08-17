@@ -224,6 +224,62 @@ async def triage_due(session: AsyncSession, clock: Clock) -> list[FollowupSchedu
     return sendable
 
 
+async def defer_by_business_days(
+    session: AsyncSession,
+    *,
+    outreach_id: uuid.UUID,
+    days: int,
+    contact: Contact,
+    clock: Clock,
+    reason: str = "out_of_office",
+) -> int:
+    """OOO handling (D18): push every pending follow-up out `days` business days.
+    The follow-up is preserved, not cancelled; the thread stays paused_review."""
+    tz = scheduler.resolve_tz(contact.tz, contact.region)
+    new_due = scheduler.add_business_days(clock.now(), days, tz, scheduler.DEFAULT_TARGET_HOUR)
+    rows = (
+        (
+            await session.execute(
+                select(FollowupSchedule).where(
+                    FollowupSchedule.outreach_id == outreach_id,
+                    FollowupSchedule.state.in_(
+                        [FollowupState.PLANNED, FollowupState.DUE, FollowupState.CLAIMED]
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        row.state = FollowupState.PLANNED
+        row.due_at = new_due
+        row.claimed_by = None
+        row.lease_expires_at = None
+        await audit.record(
+            session,
+            actor="system:worker:inbound",
+            action="followup.deferred_ooo",
+            entity_type="followup_schedule",
+            entity_id=row.id,
+            correlation={"outreach_id": str(outreach_id)},
+            detail={"reason": reason, "next_due_at": row.due_at.isoformat()},
+        )
+    return len(rows)
+
+
+async def has_planned(session: AsyncSession, outreach_id: uuid.UUID) -> bool:
+    return (
+        await session.scalar(
+            select(FollowupSchedule.id).where(
+                FollowupSchedule.outreach_id == outreach_id,
+                FollowupSchedule.state == FollowupState.PLANNED,
+            )
+        )
+        is not None
+    )
+
+
 async def defer_to_next_window(
     session: AsyncSession,
     *,
