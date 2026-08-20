@@ -75,7 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return JSONResponse({"detail": "unauthorized"}, status_code=401)
         return await call_next(request)
 
-    if settings.env == "dev":
+    if settings.env == "dev" and settings.auto_drain_jobs:
 
         @app.middleware("http")
         async def dev_drain_jobs(

@@ -7,10 +7,13 @@ token. Env vars take priority over `.env` values in pydantic-settings, so pinnin
 them here is enough — no `.env` change can leak into a Settings instance.
 """
 
+import json
 import os
+from pathlib import Path
 
 _SAFE_PINS = {
     "AUTOMAIL_ENV": "dev",
+    "AUTOMAIL_AUTO_DRAIN_JOBS": "false",
     "AUTOMAIL_GMAIL_CONFIGURED": "false",
     "AUTOMAIL_PROVIDER_KIND": "fake",
     "AUTOMAIL_SHEETS_KIND": "fake",
@@ -23,3 +26,24 @@ _SAFE_PINS = {
 }
 for _name, _value in _SAFE_PINS.items():
     os.environ[_name] = _value
+
+# Ensure secrets directory and mock OAuth client secrets file exist for tests
+_secrets_dir = Path("secrets")
+_secrets_dir.mkdir(exist_ok=True)
+_client_secret_file = _secrets_dir / "google_oauth_client.json"
+if not _client_secret_file.exists():
+    _client_secret_file.write_text(
+        json.dumps(
+            {
+                "installed": {
+                    "client_id": "test-client-id.apps.googleusercontent.com",
+                    "project_id": "test-project",
+                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                    "token_uri": "https://oauth2.googleapis.com/token",
+                    "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+                    "client_secret": "test-client-secret",
+                    "redirect_uris": ["http://localhost"],
+                }
+            }
+        )
+    )

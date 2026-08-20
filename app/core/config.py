@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AUTOMAIL_", env_file=".env", extra="ignore")
 
     env: Environment = "dev"
+    auto_drain_jobs: bool = True
     database_url: str = "postgresql+asyncpg://automail:automail@localhost:5432/automail_dev"
     log_level: str = "INFO"
     llm_mode: LlmMode = "off"
