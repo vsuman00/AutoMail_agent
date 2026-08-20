@@ -3,6 +3,7 @@
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -16,6 +17,9 @@ from app.providers.base import EmailProvider, InboundProvider
 from app.providers.fake import FakeProvider
 from app.services import followup_service, inbound_service, reconcile_service, send_orchestrator
 from app.workers.runner import PermanentJobError
+
+if TYPE_CHECKING:
+    from app.sync.base import SheetsAdapter
 
 Handler = Callable[[AsyncSession, Job], Awaitable[None]]
 
@@ -125,6 +129,39 @@ async def handle_scheduler(
         .on_conflict_do_nothing(index_elements=["idempotency_key"])
     )
 
+    # One sheet_sync job per tracked document each beat (ARCH §18 queue row).
+    # The per-hour idempotency key means duplicate ticks can't double-enqueue.
+    from app.db.models import SpreadsheetDocument
+
+    documents = (await session.execute(select(SpreadsheetDocument.id))).scalars().all()
+    for document_id in documents:
+        await session.execute(
+            pg_insert(Job)
+            .values(
+                queue="sheet_sync",
+                payload={"document_id": str(document_id)},
+                idempotency_key=f"job:sheet_sync:{document_id}:{next_hour.isoformat()}",
+                correlation_id=document_id,
+                run_at=now,
+                visible_at=now,
+            )
+            .on_conflict_do_nothing(index_elements=["idempotency_key"])
+        )
+
+    # Daily retention pass (DECISIONS O3/O4). Keyed by date so the hourly beat
+    # enqueues it once per day, whenever the laptop happens to be awake.
+    await session.execute(
+        pg_insert(Job)
+        .values(
+            queue="retention",
+            payload={"day": now.date().isoformat()},
+            idempotency_key=f"job:retention:{now.date().isoformat()}",
+            run_at=now,
+            visible_at=now,
+        )
+        .on_conflict_do_nothing(index_elements=["idempotency_key"])
+    )
+
 
 async def handle_draft_qa(
     session: AsyncSession,
@@ -218,6 +255,75 @@ async def handle_draft_qa(
         )
 
 
+async def handle_retention(
+    session: AsyncSession,
+    job: Job,
+    *,
+    settings: Settings,
+) -> None:
+    """Data-retention pass (DECISIONS O3/O4). Purges/redacts expired contact PII and
+    raw inbound payloads; suppression hashes always survive (ADR-005). Idempotent —
+    redaction markers make a repeat run a no-op."""
+    from app.services import retention_service
+
+    report = await retention_service.run_retention(
+        session,
+        clock=SystemClock(),
+        contact_days=settings.retention_contact_days,
+        inbound_days=settings.retention_inbound_days,
+    )
+    job.payload = {**job.payload, "retention_report": report.as_dict()}
+
+
+async def handle_sheet_sync(
+    session: AsyncSession,
+    job: Job,
+    *,
+    settings: Settings,
+    sheets_adapter: "SheetsAdapter | None" = None,
+) -> None:
+    """Spreadsheet sync beat (ARCH §18; Gate 5). One pass = import (sheet → DB,
+    honoring the direction matrix and sheet DNC) then export (platform state →
+    platform-owned columns). A sheet outage requeues via backoff — platform state
+    is never lost; conflicts quarantine, never overwrite (D16/D17)."""
+    from app.db.models import SpreadsheetDocument
+    from app.sync import engine
+    from app.sync.adapter_factory import build_sheets_adapter
+    from app.sync.base import SheetUnavailableError
+
+    document = await session.get(SpreadsheetDocument, uuid.UUID(job.payload["document_id"]))
+    if document is None:
+        return  # document deleted — nothing to sync
+    adapter = sheets_adapter or build_sheets_adapter(settings)
+    clock = SystemClock()
+    fernet = get_fernet(env=settings.env)
+    pepper = get_pepper(env=settings.env)
+    document.sync_state = "syncing"
+    await session.flush()
+    try:
+        await engine.sync_document(
+            session,
+            adapter=adapter,
+            document=document,
+            user_id=document.user_id,
+            clock=clock,
+            fernet=fernet,
+            pepper=pepper,
+        )
+        counts = await engine.export_document(
+            session,
+            adapter=adapter,
+            document=document,
+            fernet=fernet,
+            clock=clock,
+        )
+    except SheetUnavailableError as exc:
+        document.sync_state = "pending"  # SYNC_PENDING — platform state safe (Gate 5)
+        await session.flush()
+        raise RuntimeError("sheet_unavailable") from exc
+    job.payload = {**job.payload, "sync_counts": counts}  # observability: last pass
+
+
 async def handle_followup(
     session: AsyncSession,
     job: Job,
@@ -254,6 +360,7 @@ def build_handler(
     *,
     send_provider: EmailProvider,
     inbound_provider: InboundProvider,
+    sheets_adapter: "SheetsAdapter | None" = None,
 ) -> Handler:
     async def _send(session: AsyncSession, job: Job) -> None:
         await handle_send(session, job, settings=settings, provider=send_provider)
@@ -273,6 +380,12 @@ def build_handler(
     async def _draft_qa(session: AsyncSession, job: Job) -> None:
         await handle_draft_qa(session, job, settings=settings)
 
+    async def _sheet_sync(session: AsyncSession, job: Job) -> None:
+        await handle_sheet_sync(session, job, settings=settings, sheets_adapter=sheets_adapter)
+
+    async def _retention(session: AsyncSession, job: Job) -> None:
+        await handle_retention(session, job, settings=settings)
+
     handlers: dict[str, Handler] = {
         "send": _send,
         "inbound": _inbound,
@@ -280,6 +393,8 @@ def build_handler(
         "scheduler": _scheduler,
         "followup": _followup,
         "draft_qa": _draft_qa,
+        "sheet_sync": _sheet_sync,
+        "retention": _retention,
     }
     if queue not in handlers:
         raise ValueError(f"unknown queue: {queue}")

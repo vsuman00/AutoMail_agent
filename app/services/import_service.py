@@ -100,8 +100,14 @@ async def run_import(
     fernet: Fernet,
     pepper: bytes,
     mx: MxChecker | None = None,
+    max_rows: int | None = None,
 ) -> ImportSummary:
     rows = parse_xlsx(content) if source_type == "xlsx" else parse_csv(content)
+    if max_rows is not None and len(rows) > max_rows:
+        # Upload hardening (ARCH §22): refuse before writing anything.
+        from app.core.uploads import UploadRejected
+
+        raise UploadRejected("too_many_rows", f"{len(rows)} > {max_rows}")
     mx = mx or MxChecker()
     batch = ImportBatch(user_id=user_id, source_type=source_type, source_reference=filename)
     session.add(batch)

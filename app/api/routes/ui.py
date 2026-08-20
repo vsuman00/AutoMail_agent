@@ -46,10 +46,12 @@ def _redirect(path: str) -> RedirectResponse:
     return RedirectResponse(path, status_code=303)
 
 
-def render(request: Request, template: str, context: dict[str, Any]) -> HTMLResponse:
+def render(
+    request: Request, template: str, context: dict[str, Any], *, status_code: int = 200
+) -> HTMLResponse:
     """Single typed wrapper — Starlette's TemplateResponse is typed as Any."""
     response: HTMLResponse = request.app.state.templates.TemplateResponse(
-        request, template, context
+        request, template, context, status_code=status_code
     )
     return response
 
@@ -101,26 +103,55 @@ async def import_form(request: Request) -> HTMLResponse:
 async def import_upload(
     request: Request, db: Db, fernet: FernetDep, file: UploadFile
 ) -> HTMLResponse:
+    """Validate the upload before parsing (size / extension / MIME / content sniff,
+    ARCH §22) and cap the row count. Rejections re-render the form with a reason
+    code and HTTP 400 — nothing is written."""
     from fastapi import HTTPException
 
+    from app.core.uploads import UploadRejected, validate_upload
     from app.db.models import UserAccount
 
+    settings = request.app.state.settings
     content = await file.read()
     filename = file.filename or "upload"
-    source_type = "xlsx" if filename.lower().endswith(".xlsx") else "csv"
+    try:
+        check = validate_upload(
+            filename=filename,
+            content=content,
+            content_type=file.content_type,
+            max_bytes=settings.max_upload_bytes,
+        )
+    except UploadRejected as exc:
+        return render(
+            request,
+            "import.html",
+            {"error": f"upload rejected: {exc.reason}", "detail": exc.detail},
+            status_code=400,
+        )
+
     user = await db.scalar(select(UserAccount.id).limit(1))  # single-user deployment
     if user is None:
         raise HTTPException(status_code=400, detail="no user — run scripts/seed_dev.py first")
-    summary = await import_service.run_import(
-        db,
-        user_id=user,
-        filename=filename,
-        content=content,
-        source_type=source_type,
-        clock=request.app.state.clock,
-        fernet=fernet,
-        pepper=get_pepper(env=request.app.state.settings.env),
-    )
+    try:
+        summary = await import_service.run_import(
+            db,
+            user_id=user,
+            filename=filename,
+            content=content,
+            source_type=check.source_type,
+            clock=request.app.state.clock,
+            fernet=fernet,
+            pepper=get_pepper(env=settings.env),
+            max_rows=settings.max_import_rows,
+        )
+    except UploadRejected as exc:
+        await db.rollback()
+        return render(
+            request,
+            "import.html",
+            {"error": f"upload rejected: {exc.reason}", "detail": exc.detail},
+            status_code=400,
+        )
     await db.commit()
     return render(request, "import_result.html", {"s": summary})
 
@@ -204,16 +235,39 @@ async def resume(
     scope_id: Annotated[str, Form()] = "",
     confirm: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
+    """ADR-014: resume requires typing RESUME. Criterion 12: after a DB restore a
+    global resume is refused until the recovery checklist is reconciled and
+    confirmed by the operator — the halt stays and the refusal is audited."""
     from app.domain import safety
+    from app.services import recovery_service
 
-    if confirm == "RESUME":  # ADR-014: resume requires explicit confirmation
-        await safety.clear_halt(
-            db,
-            scope=scope,
-            scope_id=uuid.UUID(scope_id) if scope_id else None,
-            cleared_by=ACTOR,
-        )
-        await db.commit()
+    if confirm != "RESUME":
+        return _redirect("/ui/controls")
+    if scope == "global":
+        blocking = await recovery_service.blocks_resume(db)
+        if blocking is not None:
+            from app.domain import audit
+
+            await audit.record(
+                db,
+                actor=ACTOR,
+                action="safety.resume_refused",
+                entity_type="recovery_run",
+                entity_id=blocking.id,
+                detail={
+                    "reason": "restore_reconciliation_incomplete",
+                    "missing": list(recovery_service.missing_steps(blocking)),
+                },
+            )
+            await db.commit()
+            return _redirect("/ui/ops")  # the checklist lives there
+    await safety.clear_halt(
+        db,
+        scope=scope,
+        scope_id=uuid.UUID(scope_id) if scope_id else None,
+        cleared_by=ACTOR,
+    )
+    await db.commit()
     return _redirect("/ui/controls")
 
 

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Sync{% endblock %}
+{% block content %}
+<h1>Spreadsheet sync</h1>
+<p>The database is authoritative. The sheet is an import source and an export target
+for platform-owned columns only (ARCH §18). Conflicts quarantine — they are never
+silently overwritten. A sheet <code>do_not_contact</code> flag suppresses <b>before any
+future send</b> (D17).</p>
+
+<h2>Documents</h2>
+<table>
+  <tr><th>Document</th><th>Tab</th><th>State</th><th>Last sync</th><th>Rows</th>
+      <th>Pending</th><th>Failed</th><th>Conflicts</th><th>Sync now</th></tr>
+  {% for row in documents %}
+  <tr>
+    <td><b>{{ row.document.title }}</b><br><code style="font-size:.8rem">{{ row.document.external_id }}</code></td>
+    <td>{{ row.document.sheet_tab }}</td>
+    <td>
+      <span class="badge {{ 'ok' if row.document.sync_state == 'idle' else 'bad' if row.document.sync_state == 'conflict' else 'warn' }}">
+        {{ row.document.sync_state }}
+      </span>
+    </td>
+    <td>{{ row.document.last_sync_at.strftime('%Y-%m-%d %H:%M') if row.document.last_sync_at else 'never' }}</td>
+    <td>{{ row.mappings }}</td>
+    <td class="{{ 'error' if row.pending > 0 else '' }}">{{ row.pending }}</td>
+    <td class="{{ 'error' if row.failed > 0 else '' }}">{{ row.failed }}</td>
+    <td class="{{ 'error' if row.conflicts > 0 else '' }}">{{ row.conflicts }}</td>
+    <td>
+      <form method="post" action="/ui/sync/documents/{{ row.document.id }}/run">
+        <button class="btn btn-neutral" type="submit">Run sync</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Register a sheet</h2>
+<form method="post" action="/ui/sync/documents">
+  <input name="external_id" placeholder="spreadsheet id" required>
+  <input name="title" placeholder="title">
+  <input name="sheet_tab" placeholder="Sheet1" value="Sheet1">
+  <input name="header_map" size="42" placeholder="header map: email=A,name=B,do_not_contact=G">
+  <button class="btn btn-approve" type="submit">Register</button>
+  <p style="font-size:.85rem">Direction matrix defaults:
+    platform status columns <span class="badge">platform_owned</span>,
+    email <span class="badge warn">revalidate</span>,
+    do_not_contact <span class="badge bad">dnc_flag</span>.</p>
+</form>
+
+<h2>Conflicts awaiting resolution ({{ conflicts|length }})</h2>
+<p>Quarantined divergences between the sheet and the platform. Platform-owned
+columns and row presence resolve as <b>platform wins</b>; email re-validation can
+adopt the sheet's value after <b>sheet wins</b>; <b>manual</b> just closes.</p>
+<table>
+  <tr><th>Row</th><th>Field</th><th>Sheet value</th><th>Platform value</th><th>Detected</th><th>Resolve</th></tr>
+  {% for conflict, row_label in conflicts %}
+  <tr>
+    <td><code>{{ row_label or '—' }}</code></td>
+    <td>{{ conflict.field }}</td>
+    <td>{{ conflict.sheet_value or '—' }}</td>
+    <td>{{ conflict.platform_value or '—' }}</td>
+    <td>{{ conflict.detected_at.strftime('%Y-%m-%d %H:%M') }}</td>
+    <td>
+      <form method="post" action="/ui/sync/conflicts/{{ conflict.id }}/resolve" style="display:inline-flex;gap:.4rem">
+        <select name="resolution">
+          <option value="platform_wins">platform wins</option>
+          <option value="sheet_wins" {{ 'disabled' if conflict.field != 'email' else '' }}>sheet wins</option>
+          <option value="manual">manual (close)</option>
+        </select>
+        <button class="btn btn-neutral" type="submit">Apply</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

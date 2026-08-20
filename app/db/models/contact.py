@@ -62,6 +62,10 @@ class Contact(Base):
     # v2.1: validation snapshot written at import (syntax/MX/disposable + check time)
     validation: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[str] = mapped_column(String(40), default="imported")
+    # O3 retention: PII tombstoned after the retention window. The dedup hash and
+    # any suppression entry survive — deleting a contact must never resurrect it
+    # as contactable (ADR-005).
+    redacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

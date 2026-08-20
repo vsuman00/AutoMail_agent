@@ -24,6 +24,7 @@ from app.db.models.provider import (
     InboxEvent,
     ProviderConnection,
 )
+from app.db.models.recovery import RecoveryRun
 from app.db.models.reliability import (
     AgentRun,
     AuditEvent,
@@ -35,6 +36,14 @@ from app.db.models.reliability import (
     RateLimitBucket,
 )
 from app.db.models.sending import SafetyControl, SendingIdentity
+from app.db.models.sync import (
+    SpreadsheetConnection,
+    SpreadsheetDocument,
+    SpreadsheetRowMapping,
+    SyncAttempt,
+    SyncConflict,
+    SyncCursor,
+)
 from app.db.models.user import UserAccount
 
 __all__ = [
@@ -68,12 +77,19 @@ __all__ = [
     "PolicyDecision",
     "ProviderConnection",
     "RateLimitBucket",
+    "RecoveryRun",
     "ResumeAsset",
     "ResumeVersion",
     "SafetyControl",
     "SendAttempt",
     "SendingIdentity",
+    "SpreadsheetConnection",
+    "SpreadsheetDocument",
+    "SpreadsheetRowMapping",
     "SuppressionEntry",
+    "SyncAttempt",
+    "SyncConflict",
+    "SyncCursor",
     "TemplateVersion",
     "UserAccount",
 ]

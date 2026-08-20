@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings — Integrations</h1>
+<p>Manage the Gmail account used for sending and the Google Sheet used for your
+contact data — all from here, no <code>make</code> commands needed. Every account
+connection opens a fresh Google consent; nothing is stored except the refresh token
+in your macOS Keychain (never shown here).</p>
+
+{% if request.query_params.get("ok") %}<p class="badge ok">✓ {{ request.query_params.get("ok") }}{% if request.query_params.get("email") %} · {{ request.query_params.get("email") }}{% endif %}</p>{% endif %}
+{% if request.query_params.get("error") %}<p class="badge bad">✗ {{ request.query_params.get("error") }}</p>{% endif %}
+
+<h2>Gmail — sending account</h2>
+<ul>
+  <li>Status:
+    <span class="badge {{ 'ok' if status.gmail.connected else 'bad' }}">{{ 'connected' if status.gmail.connected else 'not connected' }}</span>
+    {% if status.gmail.account_email %} · <b>{{ status.gmail.account_email }}</b>{% endif %}
+  </li>
+  <li>Last verified: {{ status.gmail.last_verified_at or 'never' }}</li>
+  <li>Adapter active: <span class="badge {{ 'ok' if status.gmail_active else 'warn' }}">{{ 'yes' if status.gmail_active else 'no (needs staging/prod env)' }}</span></li>
+</ul>
+<form method="post" action="/ui/settings/gmail/connect" style="display:inline-flex;gap:.5rem">
+  <button class="btn btn-approve" type="submit">Connect / Change Gmail</button>
+</form>
+<form method="post" action="/ui/settings/gmail/verify" style="display:inline-flex;gap:.5rem">
+  <button class="btn btn-neutral" type="submit">Verify Gmail</button>
+</form>
+<p style="font-size:.85rem">Verifying calls Google live (no worker). Change always asks for a fresh consent.</p>
+
+<h2>Google Sheets — contact data</h2>
+<ul>
+  <li>Status:
+    <span class="badge {{ 'ok' if status.sheets.connected else 'bad' }}">{{ 'connected' if status.sheets.connected else 'not connected' }}</span>
+  </li>
+  <li>Adapter active: <span class="badge {{ 'ok' if status.sheets_active else 'warn' }}">{{ 'yes' if status.sheets_active else 'no (needs staging/prod env)' }}</span></li>
+  {% if status.sheets.document %}
+  <li>Tracked sheet: <code>{{ status.sheets.document.external_id }}</code>
+      (tab <code>{{ status.sheets.document.sheet_tab }}</code>, state {{ status.sheets.document.sync_state }})</li>
+  {% endif %}
+</ul>
+<form method="post" action="/ui/settings/sheets/connect" style="display:inline-flex;gap:.5rem">
+  <button class="btn btn-approve" type="submit">Connect / Change Sheets account</button>
+</form>
+
+<h3>Attach your sheet link</h3>
+<form method="post" action="/ui/settings/sheet" style="display:flex;flex-direction:column;gap:.4rem;max-width:560px">
+  <label>Sheet link (paste the full URL or just the id)</label>
+  <input name="link" size="60" placeholder="https://docs.google.com/spreadsheets/d/<ID>/edit" required>
+  <label>Tab name</label>
+  <input name="sheet_tab" value="Sheet1">
+  <label>Header map (semantic field = column letter), e.g. email=C,name=B,company=E,title=D</label>
+  <input name="header_map" size="60" value="email=C,name=B,company=E,title=D">
+  <button class="btn btn-approve" type="submit">Register &amp; verify sheet</button>
+</form>
+<form method="post" action="/ui/settings/sheets/verify" style="display:inline-flex;gap:.5rem">
+  <input name="link" size="46" placeholder="sheet link or id to verify">
+  <input name="sheet_tab" value="Sheet1" style="width:6rem">
+  <button class="btn btn-neutral" type="submit">Verify sheet</button>
+</form>
+
+<h2>Environment (read-only)</h2>
+<table>
+  <tr><td>env</td><td><code>{{ status.env }}</code></td></tr>
+  <tr><td>provider_kind</td><td><code>{{ status.provider_kind }}</code></td></tr>
+  <tr><td>sheets_kind</td><td><code>{{ status.sheets_kind }}</code></td></tr>
+  <tr><td>sending_enabled</td><td><code>{{ status.sending_enabled }}</code></td></tr>
+</table>
+<p style="font-size:.85rem">Real sending/syncing requires env <code>staging</code> or <code>prod</code> and the matching
+provider kinds (dev refuses them by design).</p>
+{% endblock %}

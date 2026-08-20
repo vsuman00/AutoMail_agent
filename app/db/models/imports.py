@@ -34,4 +34,7 @@ class ImportRow(Base):
     status: Mapped[str] = mapped_column(String(20))
     error: Mapped[str | None] = mapped_column(String(300), nullable=True)
     contact_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("contact.id"), nullable=True)
+    # O4 retention: the raw row (original PII columns) is cleared after the
+    # retention window; the marker keeps the job idempotent and auditable.
+    redacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

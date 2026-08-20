@@ -41,9 +41,10 @@ def resolve_master_key(
     *,
     env: str,
     environ: Mapping[str, str] = os.environ,
-    keyring_get: Callable[[], bytes | None] = _key_from_keyring,
+    keyring_get: Callable[[], bytes | None] | None = None,
 ) -> bytes:
-    key = keyring_get()
+    get = keyring_get or _key_from_keyring
+    key = get()
     source = "keyring"
     if key is None:
         key = _key_from_env(environ)
@@ -58,13 +59,25 @@ def resolve_master_key(
     return key
 
 
+def _resolve_fernet_key(
+    *,
+    env: str,
+    environ: Mapping[str, str],
+    keyring_get: Callable[[], bytes | None] | None,
+) -> bytes:
+    """Single source of truth for key resolution used by every crypto helper, so
+    the `_key_from_keyring` seam (pinned to None in tests) is always honored even
+    when the OS keychain holds a real key."""
+    return resolve_master_key(env=env, environ=environ, keyring_get=keyring_get)
+
+
 def get_fernet(
     *,
     env: str,
     environ: Mapping[str, str] = os.environ,
-    keyring_get: Callable[[], bytes | None] = _key_from_keyring,
+    keyring_get: Callable[[], bytes | None] | None = None,
 ) -> Fernet:
-    key = resolve_master_key(env=env, environ=environ, keyring_get=keyring_get)
+    key = _resolve_fernet_key(env=env, environ=environ, keyring_get=keyring_get)
     try:
         return Fernet(key)
     except ValueError as exc:
@@ -75,10 +88,10 @@ def get_pepper(
     *,
     env: str,
     environ: Mapping[str, str] = os.environ,
-    keyring_get: Callable[[], bytes | None] = _key_from_keyring,
+    keyring_get: Callable[[], bytes | None] | None = None,
 ) -> bytes:
     """The dedup-hash key, derived from the same master key (domain-separated)."""
-    return hmac_pepper(resolve_master_key(env=env, environ=environ, keyring_get=keyring_get))
+    return hmac_pepper(_resolve_fernet_key(env=env, environ=environ, keyring_get=keyring_get))
 
 
 def generate_master_key() -> str:

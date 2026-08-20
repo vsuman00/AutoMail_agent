@@ -10,8 +10,12 @@ import re
 from datetime import UTC, datetime
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Secret-ish key names are enumerated deliberately: broad `\w*key` matching would
+# also redact useful debug context like `idempotency_key=` or `email_hash=`.
 SECRET_KV_RE = re.compile(
-    r"(?i)\b([\w-]*(?:token|secret|passwd|password|api[_-]?key|auth(?:orization)?))\b"
+    r"(?i)\b([\w-]*(?:token|secret|passwd|password"
+    r"|api[_-]?key|master[_-]?key|private[_-]?key|access[_-]?key"
+    r"|credentials?|auth(?:orization)?))\b"
     r"(\s*[:=]\s*)(?:Bearer\s+[^\s,;]+|[^\s,;]+)"
 )
 EMAIL_PLACEHOLDER = "[redacted:email]"

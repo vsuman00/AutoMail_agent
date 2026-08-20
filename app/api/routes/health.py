@@ -1,9 +1,18 @@
-"""Meta endpoints: liveness for the control plane + draft-QA metrics (Phase 4)."""
+"""Meta endpoints: liveness, operational metrics (ARCH §21), and alert evaluation.
+
+`/api/metrics` keeps the Phase-4 draft-QA keys at the top level (existing scrapers
+and tests depend on them) and adds the full Phase-6 snapshot: funnel, queue lag,
+sync lag, delivery rates, LLM cost. `/api/alerts` returns the firing alert list.
+"""
+
+from typing import Any
 
 from fastapi import APIRouter, Request
 from sqlalchemy import func, select
 
 from app.db.models import AgentRun, MessageDraft
+from app.observability import alerts as alerts_module
+from app.observability import metrics as metrics_module
 
 router = APIRouter(tags=["meta"])
 
@@ -61,5 +70,32 @@ async def draft_qa_metrics(request: Request) -> dict[str, float | int]:
 
 
 @router.get("/metrics")
-async def metrics(request: Request) -> dict[str, float | int]:
-    return await draft_qa_metrics(request)
+async def metrics(request: Request) -> dict[str, Any]:
+    """Draft-QA keys (Phase 4) + the full operational snapshot (Phase 6)."""
+    body: dict[str, Any] = dict(await draft_qa_metrics(request))
+    settings = request.app.state.settings
+    session = request.app.state.session_factory()
+    async with session as db:
+        snapshot = await metrics_module.snapshot(
+            db, request.app.state.clock, daily_budget_usd=settings.llm_daily_budget_usd
+        )
+    body.update(snapshot.flat())
+    return body
+
+
+@router.get("/alerts")
+async def alert_feed(request: Request) -> dict[str, Any]:
+    """Firing alerts per ARCH §21 (advisory — halts are enforced in the gate)."""
+    settings = request.app.state.settings
+    clock = request.app.state.clock
+    session = request.app.state.session_factory()
+    async with session as db:
+        snapshot = await metrics_module.snapshot(
+            db, clock, daily_budget_usd=settings.llm_daily_budget_usd
+        )
+        firing = await alerts_module.evaluate(db, snapshot, clock)
+    return {
+        "count": len(firing),
+        "critical": sum(1 for a in firing if a.severity == "critical"),
+        "alerts": [a.as_dict() for a in firing],
+    }

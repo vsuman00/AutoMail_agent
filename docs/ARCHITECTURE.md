@@ -509,6 +509,15 @@ Recovery after restore/failure: (1) global halt; (2) reconcile provider sends
 history into the send queue. Rollback never "unsends"; it pauses future work and
 preserves audit.
 
+This sequence is **enforced, not advisory** (criterion 12): `recovery_run` records
+the checklist, `recovery_service` refuses `resume` until every required step is
+recorded *and* an operator confirms, and the controls-UI resume path defers to the
+same guard (the refusal is audited as `safety.resume_refused`). Backups are
+`pg_dump | gzip` encrypted with the master key (`scripts/backup.sh`, verified on
+write, pruned by retention); `scripts/restore_drill.py` replays the whole sequence
+against a scratch database and exits non-zero unless the halt and the pre-confirm
+refusal both hold.
+
 ## 24. Testing strategy
 
 - **Unit:** normalization, dedup, MX/disposable validation, suppression, policy,

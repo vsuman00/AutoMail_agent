@@ -40,6 +40,12 @@ class ProviderConnection(Base):
     # poll time is the watermark fallback when the cursor expires.
     history_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     last_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Settings UI (Phase): the verified account identity + last successful live check.
+    # Never a credential — just the resolved address so the UI can show it without a call.
+    account_email: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -65,6 +71,9 @@ class InboundMessage(Base):
     classification_confidence: Mapped[Decimal | None] = mapped_column(Numeric(4, 3), nullable=True)
     classification_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # O4 retention: free-text classification rationale can quote the recipient, so
+    # it is redacted after the retention window (the classification itself stays).
+    redacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -146,10 +146,13 @@ def main() -> None:  # pragma: no cover — process entrypoint
     from app.core.config import get_settings
     from app.db.session import make_engine, make_session_factory
     from app.providers.factory import build_provider
+    from app.sync.adapter_factory import build_sheets_adapter
     from app.workers.handlers import build_handler
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--queues", default="send", help="comma-separated: send,inbound,reconcile")
+    parser.add_argument(
+        "--queues", default="send", help="comma-separated: send,inbound,reconcile,sheet_sync"
+    )
     args = parser.parse_args()
     queues = [q.strip() for q in args.queues.split(",") if q.strip()]
     settings = get_settings()
@@ -157,6 +160,7 @@ def main() -> None:  # pragma: no cover — process entrypoint
     engine = make_engine(settings)
     factory = make_session_factory(engine)
     provider = build_provider(settings)
+    sheets_adapter = build_sheets_adapter(settings)
 
     def handler_for(queue: str) -> Handler:
         return build_handler(
@@ -164,6 +168,7 @@ def main() -> None:  # pragma: no cover — process entrypoint
             settings,
             send_provider=provider,  # type: ignore[arg-type]
             inbound_provider=provider,  # type: ignore[arg-type]
+            sheets_adapter=sheets_adapter,
         )
 
     asyncio.run(run_forever(factory, queues, clock=SystemClock(), handler_for=handler_for))

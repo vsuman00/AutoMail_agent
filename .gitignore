@@ -18,5 +18,11 @@ data/
 # OS
 .DS_Store
 
-# Local agent tooling state
+# Local IDE & agent tooling state
+.vscode/
 .kilo/plans/
+
+# Web dependencies & build
+web/node_modules/
+web/.next/
+web/.env*

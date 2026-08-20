@@ -41,6 +41,14 @@ class GoogleApiTransport:
         creds = _creds_from_keychain(refresh_token, client_secret_path)
         self._svc: Any = build("gmail", "v1", credentials=creds, cache_discovery=False)
 
+    def verify(self) -> dict[str, Any]:
+        """Live identity check (Settings UI). 401/403 ⇒ token expired/revoked."""
+        profile = self._svc.users().getProfile(userId="me").execute()
+        return {
+            "email": str(profile.get("emailAddress", "")),
+            "history_id": str(profile.get("historyId", "")),
+        }
+
     def send_raw(self, raw: bytes, *, thread_id: str | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"raw": base64.urlsafe_b64encode(raw).decode()}
         if thread_id:

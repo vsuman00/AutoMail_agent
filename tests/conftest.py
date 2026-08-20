@@ -1,25 +1,25 @@
-from collections.abc import AsyncIterator
+"""Test-suite hermeticity (Settings/Integrations phase).
 
-import pytest
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+`Settings` reads `.env` from the repo root, and a live `.env` is legitimately a
+staging/prod posture (real Gmail, real API token, real allowlist). Tests must
+never inherit that posture: they always run as *dev* with fake providers and no
+token. Env vars take priority over `.env` values in pydantic-settings, so pinning
+them here is enough — no `.env` change can leak into a Settings instance.
+"""
 
-from app.core.config import Settings
-from app.main import create_app
+import os
 
-
-@pytest.fixture
-def settings() -> Settings:
-    return Settings(env="dev", llm_mode="off")
-
-
-@pytest.fixture
-def app(settings: Settings) -> FastAPI:
-    return create_app(settings)
-
-
-@pytest.fixture
-async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
+_SAFE_PINS = {
+    "AUTOMAIL_ENV": "dev",
+    "AUTOMAIL_GMAIL_CONFIGURED": "false",
+    "AUTOMAIL_PROVIDER_KIND": "fake",
+    "AUTOMAIL_SHEETS_KIND": "fake",
+    "AUTOMAIL_API_TOKEN": "",
+    "AUTOMAIL_SENDING_ENABLED": "false",
+    "AUTOMAIL_STAGING_ALLOWLIST": "[]",
+    "AUTOMAIL_GEMINI_API_KEY": "",
+    "AUTOMAIL_OPENAI_API_KEY": "",
+    "AUTOMAIL_ANTHROPIC_API_KEY": "",
+}
+for _name, _value in _SAFE_PINS.items():
+    os.environ[_name] = _value

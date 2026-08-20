@@ -14,6 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 Environment = Literal["dev", "staging", "prod"]
 LlmMode = Literal["off", "free", "paid"]
 ProviderKind = Literal["fake", "gmail"]
+SheetsKind = Literal["fake", "google"]
 LlmProviderName = Literal["gemini", "ollama", "openai", "anthropic"]
 
 
@@ -37,9 +38,18 @@ class Settings(BaseSettings):
     sending_enabled: bool = False
     gmail_configured: bool = False
     provider_kind: ProviderKind = "fake"
+    sheets_kind: SheetsKind = "fake"
     api_token: str = ""
     staging_allowlist: list[str] = []
     data_dir: str = "data"
+    # Upload hardening (Phase 6 security pass, ARCH §22)
+    max_upload_bytes: int = 5_242_880  # 5 MiB — a contact sheet, not a data lake
+    max_import_rows: int = 5_000
+    # Retention (DECISIONS O3/O4)
+    retention_contact_days: int = 365  # O3: purge/redact non-engaged contacts
+    retention_inbound_days: int = 90  # O4: redact raw inbound payloads
+    backup_dir: str = "data/backups"
+    backup_keep: int = 14
 
     @field_validator("staging_allowlist", mode="before")
     @classmethod
@@ -54,6 +64,8 @@ class Settings(BaseSettings):
             raise ValueError("dev environment must not have a real Gmail connection configured")
         if self.env == "dev" and self.provider_kind != "fake":
             raise ValueError("dev environment must use provider_kind='fake'")
+        if self.env == "dev" and self.sheets_kind != "fake":
+            raise ValueError("dev environment must use sheets_kind='fake'")
         if self.env != "dev" and not self.api_token:
             raise ValueError("staging/prod require AUTOMAIL_API_TOKEN")
         if self.env == "staging" and not self.staging_allowlist:

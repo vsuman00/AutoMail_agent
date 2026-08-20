@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Ops{% endblock %}
+{% block content %}
+<h1>Operations</h1>
+<p>Funnel, queue and sync lag, deliverability, LLM cost, and the restore-recovery
+checklist (ARCH §21/§23). Alerts are advisory — sending is stopped by halts and
+gate tripwires, never by a dashboard.</p>
+
+<h2>Alerts ({{ alerts|length }})</h2>
+{% if alerts %}
+<table>
+  <tr><th>Severity</th><th>Alert</th><th>Detail</th></tr>
+  {% for a in alerts %}
+  <tr>
+    <td><span class="badge {{ 'bad' if a.severity == 'critical' else 'warn' if a.severity == 'warning' else '' }}">{{ a.severity }}</span></td>
+    <td><code>{{ a.name }}</code></td>
+    <td>{{ a.detail }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p><span class="badge ok">all clear</span></p>{% endif %}
+
+{% if recovery %}
+<h2>Restore recovery — {{ recovery.state }}</h2>
+<p class="error">A database restore is in progress. Sending stays halted until
+reconciliation is confirmed (acceptance criterion 12).</p>
+<p>Archive: <code>{{ recovery.source_archive or 'n/a' }}</code> · started by
+{{ recovery.started_by }}</p>
+<table>
+  <tr><th>Step</th><th>Status</th><th>At</th></tr>
+  {% for step in checklist %}
+  <tr>
+    <td><code>{{ step.step }}</code></td>
+    <td><span class="badge {{ 'ok' if step.done else 'warn' }}">{{ 'done' if step.done else 'pending' }}</span></td>
+    <td>{{ step.at or '—' }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if recovery.state == 'pending' %}
+<form method="post" action="/ui/ops/recovery/{{ recovery.id }}/reconcile" style="display:inline">
+  <button class="btn btn-neutral" type="submit">Run reconciliation</button>
+</form>
+<form method="post" action="/ui/ops/recovery/{{ recovery.id }}/confirm" style="display:inline-flex;gap:.4rem">
+  <input name="notes" placeholder="notes (optional)">
+  <input name="confirm" placeholder="type CONFIRM" required>
+  <button class="btn btn-approve" type="submit" {{ 'disabled' if missing else '' }}>Confirm reconciliation</button>
+</form>
+{% if missing %}<p class="error">Missing steps: {{ missing|join(', ') }}</p>{% endif %}
+{% elif recovery.state == 'reconciled' %}
+<form method="post" action="/ui/ops/recovery/{{ recovery.id }}/resume" style="display:inline-flex;gap:.4rem">
+  <input name="confirm" placeholder="type RESUME" required>
+  <button class="btn btn-approve" type="submit">Resume sending</button>
+</form>
+{% endif %}
+{% endif %}
+
+<h2>Funnel</h2>
+<div>
+  {% for key, value in snapshot.funnel.items() %}
+  <div class="card"><b>{{ value }}</b>{{ key.replace('_', ' ') }}</div>
+  {% endfor %}
+</div>
+
+<h2>Queues</h2>
+<table>
+  <tr><th>Queue</th><th>Queued</th><th>Leased</th><th>Dead</th><th>Lag</th></tr>
+  {% for q in snapshot.queues %}
+  <tr>
+    <td><code>{{ q.queue }}</code></td>
+    <td>{{ q.queued }}</td>
+    <td>{{ q.leased }}</td>
+    <td class="{{ 'error' if q.dead else '' }}">{{ q.dead }}</td>
+    <td>{{ '%.0f'|format(q.lag_seconds) }}s</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>Sheet sync</h2>
+<table>
+  <tr>{% for key in snapshot.sync.keys() %}<th>{{ key.replace('_', ' ') }}</th>{% endfor %}</tr>
+  <tr>{% for value in snapshot.sync.values() %}<td>{{ value }}</td>{% endfor %}</tr>
+</table>
+
+<h2>Deliverability</h2>
+<table>
+  <tr><th>Metric</th><th>Value</th></tr>
+  {% for key, value in snapshot.delivery.items() %}
+  <tr><td>{{ key.replace('_', ' ') }}</td><td>{{ value }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>LLM cost &amp; draft quality</h2>
+<table>
+  <tr><th>Metric</th><th>Value</th></tr>
+  {% for key, value in snapshot.llm.items() %}
+  <tr><td>{{ key.replace('_', ' ') }}</td><td>{{ value }}</td></tr>
+  {% endfor %}
+  {% for key, value in snapshot.quality.items() %}
+  <tr><td>{{ key.replace('_', ' ') }}</td><td>{{ value }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Data retention (O3/O4)</h2>
+<p>Contacts are purged or tombstoned after {{ retention_policy.contact_days }} days
+without engagement; raw inbound payloads and import rows are redacted after
+{{ retention_policy.inbound_days }} days. Suppression hashes are never deleted —
+an opt-out survives deletion and re-import (ADR-005).</p>
+<table>
+  <tr><th>Metric</th><th>Value</th></tr>
+  {% for key, value in retention.items() %}
+  <tr><td>{{ key.replace('_', ' ') }}</td><td>{{ value }}</td></tr>
+  {% endfor %}
+</table>
+<form method="post" action="/ui/ops/retention/run">
+  <button class="btn btn-neutral" type="submit">Run retention pass now</button>
+</form>
+
+{% if runs %}
+<h2>Recovery history</h2>
+<table>
+  <tr><th>Started</th><th>Archive</th><th>State</th><th>Confirmed by</th><th>Resumed by</th></tr>
+  {% for r in runs %}
+  <tr>
+    <td>{{ r.started_at.strftime('%Y-%m-%d %H:%M') if r.started_at else '—' }}</td>
+    <td><code>{{ r.source_archive or 'n/a' }}</code></td>
+    <td>{{ r.state }}</td>
+    <td>{{ r.confirmed_by or '—' }}</td>
+    <td>{{ r.resumed_by or '—' }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

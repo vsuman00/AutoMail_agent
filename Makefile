@@ -1,7 +1,7 @@
 VENV := .venv
 PY := $(VENV)/bin/python
 
-.PHONY: bootstrap db-up db-down dev test lint fmt typecheck migrate
+.PHONY: bootstrap db-up db-down dev web test lint fmt typecheck migrate backup restore-drill
 
 bootstrap:        ## one-time setup: venv, deps, docker db, keychain key, migrate
 	bash scripts/bootstrap.sh
@@ -14,6 +14,9 @@ db-down:          ## stop the database container (data persists in the volume)
 
 dev: db-up        ## run the control-plane API with hot reload
 	$(VENV)/bin/uvicorn app.main:app --reload
+
+web:              ## run the Next.js control-plane UI on :3000
+	cd web && npm run dev
 
 test:             ## run the test suite
 	$(VENV)/bin/pytest
@@ -33,11 +36,23 @@ migrate: db-up    ## apply database migrations
 seed:             ## dev baseline: owner, identity, profile, claims, template
 	$(PY) scripts/seed_dev.py
 
-worker:           ## run all workers (send + inbound + reconcile + scheduler + followup + draft_qa)
-	$(PY) -m app.workers.runner --queues send,inbound,reconcile,scheduler,followup,draft_qa
+clean-data:       ## wipe all test data from database and start fresh
+	$(PY) scripts/clean_data.py
+
+worker:           ## run all workers (send + inbound + reconcile + scheduler + followup + draft_qa + sheet_sync + retention)
+	$(PY) -m app.workers.runner --queues send,inbound,reconcile,scheduler,followup,draft_qa,sheet_sync,retention
 
 worker-send:      ## send worker only
 	$(PY) -m app.workers.runner --queues send
 
-gmail-auth:       ## one-time Gmail OAuth flow (writes refresh token to Keychain)
+gmail-auth:       ## [legacy] one-time Gmail OAuth via CLI — prefer Settings → Integrations in the UI
 	$(PY) scripts/gmail_auth.py
+
+sheets-auth:      ## [legacy] one-time Google Sheets OAuth via CLI — prefer Settings → Integrations in the UI
+	$(PY) scripts/sheets_auth.py
+
+backup:           ## encrypted pg_dump into data/backups (keeps 14)
+	bash scripts/backup.sh
+
+restore-drill:    ## restore the newest archive into a scratch DB and prove criterion 12
+	$(PY) scripts/restore_drill.py

@@ -236,32 +236,67 @@ persisted (integration test asserts zero `agent_run` rows after the fallback).
 
 ## Phase 5 — Spreadsheet operations (Sheets sync)
 
-- [ ] Sheets adapter: read rows (import), write platform-owned columns only;
+- [x] Sheets adapter: read rows (import), write platform-owned columns only;
       header_map + per-column **direction matrix** (ARCH §18); quota-aware backoff.
-- [ ] Row mapping + cursors + per-row idempotent writes
+- [x] Row mapping + cursors + per-row idempotent writes
       (`sheet-sync:{doc}:{row}:{platform_version}`); deleted/moved row detection.
-- [ ] Conflict quarantine + resolution UI; email-address edits → re-validation flow;
+- [x] Conflict quarantine + resolution UI; email-address edits → re-validation flow;
       "Do Not Contact" sheet flag → suppression before any future send (D17).
-- [ ] Sync dashboard: lag, failures, conflicts; `SYNC_PENDING`/`SYNC_FAILED` never
+- [x] Sync dashboard: lag, failures, conflicts; `SYNC_PENDING`/`SYNC_FAILED` never
       lose platform state.
 
 **Gate 5 (criterion 7):** sheet outage mid-campaign loses nothing; conflicts
-quarantine; a sheet DNC flag blocks a scheduled follow-up.
+quarantine; a sheet DNC flag blocks a scheduled follow-up. **Proven in
+`tests/integration/test_phase5_sync.py`** (outage/recovery, quarantine +
+resolution, DNC-blocks-follow-up, forged platform column, version mismatch,
+deleted row, UI register/run/resolve).
 
 
 ---
 
 ## Phase 6 — Production hardening
 
-- [ ] Backups: nightly `pg_dump` to an encrypted local archive; **restore drill**
+- [x] Backups: nightly `pg_dump` to an encrypted local archive; **restore drill**
       scripted (restore → reconcile provider state → operator confirm → resume) (crit. 12).
-- [ ] Dashboards: funnel (imported→eligible→drafted→approved→sent→replied), queue lag,
+      `app/core/backup.py`, `scripts/backup.sh`, `scripts/restore_drill.py`,
+      `app/services/recovery_service.py` (+ `recovery_run` table), `make backup`,
+      `make restore-drill`.
+- [x] Dashboards: funnel (imported→eligible→drafted→approved→sent→replied), queue lag,
       sync lag, bounce/unsubscribe rates, LLM cost; alerts per ARCH §21.
-- [ ] Security pass: auth on every route, PII redaction snapshot tests, Keychain-only
+      `app/observability/metrics.py`, `app/observability/alerts.py`, `/api/metrics`,
+      `/api/alerts`, `/ui/ops`.
+- [x] Security pass: auth on every route, PII redaction snapshot tests, Keychain-only
       tokens, upload validation, prompt-injection suite, suppression-bypass tests.
-- [ ] Data retention jobs (O3/O4): contact purge + inbound body redaction + reports.
+      `app/core/security.py`, `app/core/uploads.py`, `tests/integration/test_phase6_security.py`,
+      `tests/unit/test_redaction_snapshots.py` (this pass found and fixed a real gap:
+      `MASTER_KEY=` was not redacted).
+- [x] Data retention jobs (O3/O4): contact purge + inbound body redaction + reports.
+      `app/services/retention_service.py`, `retention` queue + daily beat, `/ui/ops` report.
 
 **Gate 6:** operational readiness review — all 15 acceptance criteria demonstrated.
+
+| # | Acceptance criterion (ARCH §25) | Enforced in | Demonstrated by |
+|---|---|---|---|
+| 1 | Duplicate worker execution cannot create duplicate sends | send gate tx + unique keys (ADR-013) | `test_gate.py::test_duplicate_execution_single_provider_call`, `test_flow.py::test_enqueue_is_idempotent` |
+| 2 | A reply cancels all future follow-ups | `inbound_service` + `followup_service.cancel_all` | `test_followup.py::test_reply_cancels_followup`, `test_races.py::test_reply_while_due_followup_never_sends` |
+| 3 | Unsubscribe/DNC applies globally | `suppression_entry` (ADR-005) | `test_inbound_flow.py::test_unsubscribe_keyword_suppresses_globally`, `test_phase5_sync.py::test_sheet_dnc_blocks_scheduled_followup`, `test_phase6_security.py::test_suppression_cannot_be_bypassed_by_any_send_path` |
+| 4 | No send without an approved, unexpired, hash-bound immutable draft | gate tx (ADR-004) | `test_gate.py::test_blocks_unapproved_draft` / `test_blocks_tampered_draft` / `test_blocks_expired_approval` |
+| 5 | AI claims traceable to verified evidence | claim registry + `draft_claim_reference` (ADR-009/016) | `test_agent_drafting.py::test_good_agent_draft_persists_provenance_and_claim_refs`, `test_qa_rules.py` |
+| 6 | Provider timeouts never blind-retry | `PROVIDER_OUTCOME_UNKNOWN` → reconcile (ADR-007) | `test_reconcile.py` (4 tests), `test_gate.py::test_unknown_outcome_never_resubmits` |
+| 7 | Sheet failures cannot lose/corrupt platform state | sync engine quarantine + `SYNC_PENDING` (§18) | `test_phase5_sync.py::test_sheet_outage_mid_campaign_loses_nothing`, `::test_version_mismatch_quarantines_and_recovery` |
+| 8 | Every send has a complete audit trail | append-only `audit_event` (§21) | `test_flow.py::test_full_campaign_flow_sends_exactly_once` (correlation chain assertions) |
+| 9 | Campaigns pausable immediately | halts checked inside the gate tx (ADR-014) | `test_gate.py::test_blocks_global_halt`, `test_races.py::test_gate_refuses_stale_due_after_pause` |
+| 10 | Auth failure / bounce spike auto-stops sends | gate tripwires (§14/§20) + alerts (§21) | `test_tripwire.py` (2 tests), `test_phase6_observability.py::test_bounce_spike_and_auth_failure_alerts` |
+| 11 | Dev/staging cannot contact real recipients | startup assertions + allowlist in the gate (D23) | `test_config.py` (6 tests), `test_gate.py::test_staging_allowlist_blocks_non_allowlisted` |
+| 12 | DB restore requires reconciliation before resume | `recovery_run` + `recovery_service` refusal (§23) | `test_phase6_recovery.py` (7 tests), `scripts/restore_drill.py` (`DRILL PASSED`) |
+| 13 | Deterministic fallback when AI is unavailable | drafting fallback + budget breaker (§9.4, ADR-018) | `test_agent_drafting.py::test_llm_off_still_produces_approvable_deterministic_draft`, `::test_budget_breach_falls_back_to_deterministic` |
+| 14 | Title/experience never changed without explicit confirmation | hard-gated verbatim claims (ADR-016) | `test_qa_rules.py::test_title_inflation_rejected`, `test_agent_drafting.py::test_hallucinated_title_draft_falls_back_without_agent_run` |
+| 15 | Rate limits are policy controls, not constants | DB token buckets + warm-up policy (D15) | `test_gate.py::test_rate_limit_blocks_and_requeues`, `test_warmup.py` (4 tests), `test_phase6_observability.py::test_volume_anomaly_uses_configured_cap` |
+
+Operational readiness also requires the owner-run items that no code can assert:
+`make backup` scheduled in `launchd`, one `make restore-drill` on record, and the
+prod-readiness checklist in Phase 2 (O1/O2 filled, Gmail connected, allowlist
+rehearsal done).
 
 ---
 

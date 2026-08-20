@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Import contacts</h1>
+{% if error %}<p class="error">{{ error }}{% if detail %} ({{ detail }}){% endif %}</p>{% endif %}
 <p>CSV or XLSX. Required column: <code>email</code>. Recognized:
 <code>name, company, title, region</code> (case-insensitive). Rows that fail
 validation are quarantined with reasons — never silently dropped.</p>
