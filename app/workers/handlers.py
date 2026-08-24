@@ -13,6 +13,7 @@ from app.core.clock import SystemClock
 from app.core.config import Settings
 from app.core.crypto import decrypt_str, get_fernet, get_pepper
 from app.db.models import Job, ProviderConnection
+from app.domain.error_codes import SEND_DISABLED
 from app.providers.base import EmailProvider, InboundProvider
 from app.providers.fake import FakeProvider
 from app.services import followup_service, inbound_service, reconcile_service, send_orchestrator
@@ -31,6 +32,8 @@ async def handle_send(
     settings: Settings,
     provider: EmailProvider | None = None,
 ) -> None:
+    if not settings.sending_enabled:
+        raise PermanentJobError(SEND_DISABLED)
     outreach_id = uuid.UUID(job.payload["outreach_id"])
     provider = provider or FakeProvider()
     fernet = get_fernet(env=settings.env)
@@ -331,6 +334,8 @@ async def handle_followup(
     settings: Settings,
     send_provider: EmailProvider,
 ) -> None:
+    if not settings.sending_enabled:
+        raise PermanentJobError(SEND_DISABLED)
     try:
         await send_orchestrator.execute_followup_send(
             session,

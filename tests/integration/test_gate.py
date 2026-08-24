@@ -7,12 +7,15 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import update
 
+from app.core.config import Settings
 from app.core.crypto import encrypt_str
-from app.db.models import Approval, Outreach, SuppressionEntry
+from app.db.models import Approval, Job, Outreach, SuppressionEntry
 from app.domain import safety
 from app.providers.fake import FakeProvider
 from app.services import send_orchestrator
 from app.services.send_orchestrator import GateError, RateLimitExceeded, UnknownOutcomeError
+from app.workers.handlers import handle_followup, handle_send
+from app.workers.runner import PermanentJobError
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import advance_to_sendable
 
@@ -23,6 +26,45 @@ async def _send(db, ctx, fernet, clock, provider):
     return await send_orchestrator.execute_send(
         db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
     )
+
+
+async def test_disabled_sending_stops_worker_before_provider(
+    db, base, fernet, pepper, clock
+) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    job = Job(
+        queue="send",
+        payload={"outreach_id": str(ctx.outreach.id)},
+        idempotency_key="send-disabled-gate",
+    )
+    db.add(job)
+    await db.flush()
+    provider = FakeProvider()
+
+    with pytest.raises(PermanentJobError, match=r"send\.disabled"):
+        await handle_send(
+            db,
+            job,
+            settings=Settings(env="dev", llm_mode="off", sending_enabled=False),
+            provider=provider,
+        )
+
+    assert provider.calls == []
+
+
+async def test_disabled_followup_stops_before_provider(db) -> None:
+    job = Job(queue="followup", payload={}, idempotency_key="followup-disabled-gate")
+    provider = FakeProvider()
+
+    with pytest.raises(PermanentJobError, match=r"send\.disabled"):
+        await handle_followup(
+            db,
+            job,
+            settings=Settings(env="dev", llm_mode="off", sending_enabled=False),
+            send_provider=provider,
+        )
+
+    assert provider.calls == []
 
 
 async def test_blocks_unapproved_draft(db, base, fernet, pepper, clock) -> None:

@@ -23,6 +23,7 @@ OPTIMISTIC_CONCURRENCY = "concurrency.stale_write"
 PROVIDER_UNAVAILABLE = "provider.unavailable"
 PROVIDER_OUTCOME_UNKNOWN = "provider.outcome_unknown"
 RATE_LIMITED = "provider.rate_limited"
+SEND_DISABLED = "send.disabled"
 
 # Job-runner codes.
 JOB_LEASE_LOST = "job.lease_lost"
@@ -41,6 +42,7 @@ ALL_CODES: frozenset[str] = frozenset(
         PROVIDER_UNAVAILABLE,
         PROVIDER_OUTCOME_UNKNOWN,
         RATE_LIMITED,
+        SEND_DISABLED,
         JOB_LEASE_LOST,
         JOB_PERMANENT_ERROR,
         JOB_EXHAUSTED,
