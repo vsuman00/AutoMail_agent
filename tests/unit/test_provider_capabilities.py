@@ -9,16 +9,16 @@ from app.providers.fake import FakeProvider
 from app.providers.gmail import GmailProvider
 
 
-def test_adapters_publish_explicit_fail_closed_pdf_capability() -> None:
+def test_adapters_publish_explicit_pdf_capability() -> None:
     assert FakeProvider.capabilities == provider_capabilities_for_kind("fake")
     assert GmailProvider.capabilities == provider_capabilities_for_kind("gmail")
-    assert FakeProvider.capabilities.supports_pdf_attachments is False
-    assert GmailProvider.capabilities.supports_pdf_attachments is False
+    assert FakeProvider.capabilities.supports_pdf_attachments is True
+    assert GmailProvider.capabilities.supports_pdf_attachments is True
 
 
 def test_unsupported_attachment_capability_is_rejected() -> None:
     with pytest.raises(ValueError, match="does not support PDF attachments"):
-        require_pdf_attachment_capability(provider_capabilities_for_kind("fake"))
+        require_pdf_attachment_capability(provider_capabilities_for_kind("unknown"))
 
 
 def test_supported_attachment_capability_is_accepted() -> None:

@@ -20,7 +20,15 @@ from app.db.models import (
     ResumeAsset,
     ResumeVersion,
 )
-from app.services import campaign_service, resume_service
+from app.providers.base import provider_capabilities_for_kind
+from app.providers.fake import FakeProvider
+from app.services import (
+    approval_service,
+    campaign_service,
+    drafting_service,
+    resume_service,
+    send_orchestrator,
+)
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import import_csv
 
@@ -61,6 +69,93 @@ async def test_resume_is_encrypted_reviewed_and_hash_bound(db, base, fernet) -> 
     asset.sha256 = "0" * 64
     with pytest.raises(resume_service.ResumeError, match="hash_mismatch"):
         await resume_service.verify_reviewed_resume(db, version_id=version.id, fernet=fernet)
+
+
+async def test_approved_pdf_is_delivered_as_the_exact_provider_attachment(
+    db, base, fernet, pepper, clock
+) -> None:
+    await import_csv(db, base, fernet, pepper, clock)
+    contact = (await db.scalars(select(Contact))).first()
+    assert contact is not None
+    campaign = await campaign_service.create_campaign(
+        db,
+        name="pdf-send",
+        template_version_id=base.tv.id,
+        sending_identity_id=base.identity.id,
+        contact_ids=[contact.id],
+        actor="user:owner",
+    )
+    version = await resume_service.upload_resume(
+        db,
+        user_id=base.user.id,
+        filename="resume.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+        label="v1",
+        max_bytes=1024,
+        fernet=fernet,
+    )
+    await resume_service.approve_resume(db, version=version, fernet=fernet)
+    asset = await db.get(ResumeAsset, version.asset_id)
+    assert asset is not None
+    batch = await campaign_service.create_batch(
+        db,
+        campaign=campaign,
+        contact_ids=[contact.id],
+        actor="user:owner",
+        attachment_mode="attachment",
+        resume_version_id=version.id,
+    )
+    await campaign_service.run_eligibility(db, campaign=campaign, actor="user:owner", clock=clock)
+    await campaign_service.approve_campaign(
+        db,
+        campaign=campaign,
+        identity=base.identity,
+        actor="user:owner",
+        clock=clock,
+        provider_capabilities=provider_capabilities_for_kind("fake"),
+    )
+    outreaches = await campaign_service.start_campaign(
+        db, campaign=campaign, identity=base.identity, batch=batch, actor="user:owner"
+    )
+    outreach = outreaches[0]
+    draft = await drafting_service.generate_draft(
+        db,
+        outreach=outreach,
+        campaign=campaign,
+        contact=contact,
+        company_name="Acme Corp",
+        identity=base.identity,
+        profile=base.profile,
+        claims=[base.claim],
+        template_version=base.tv,
+        fernet=fernet,
+        clock=clock,
+        actor="user:owner",
+    )
+    assert draft.attachment_mode == "attachment"
+    assert draft.attachment_sha256 == asset.sha256
+    await approval_service.decide(
+        db,
+        draft=draft,
+        outreach=outreach,
+        decision="approved",
+        decided_by="user:owner",
+        clock=clock,
+    )
+    await campaign_service.enqueue_approved(
+        db, campaign=campaign, batch=batch, actor="user:owner", clock=clock
+    )
+    await db.commit()
+    provider = FakeProvider()
+    attempt = await send_orchestrator.execute_send(
+        db, outreach_id=outreach.id, provider=provider, fernet=fernet, clock=clock
+    )
+    assert attempt.result == "accepted"
+    attachment = provider.calls[0].attachment
+    assert attachment is not None
+    assert attachment.content == PDF_BYTES
+    assert attachment.sha256 == asset.sha256
 
 
 async def test_campaign_service_rejects_empty_selection(db, base) -> None:

@@ -117,15 +117,16 @@ Installation-admin support access does not imply workspace-content access.
 ```json
 {
   "provider": "fake",
-  "supports_pdf_attachments": false,
-  "attachment_modes": ["none"]
+  "supports_pdf_attachments": true,
+  "attachment_modes": ["none", "attachment"]
 }
 ```
 
 `attachment` batches are rejected during campaign approval unless the selected
 adapter explicitly reports `supports_pdf_attachments=true`. Capability absence is
-treated as unsupported. Fake and Gmail currently report `false` until the reviewed
-PDF storage, MIME delivery and reconciliation slices are complete in T12-T13.
+treated as unsupported. Fake and Gmail report `true` because the reviewed PDF
+storage and exact MIME delivery contracts are available; live Gmail mailbox evidence
+is still a release gate.
 
 Resume workflow:
 

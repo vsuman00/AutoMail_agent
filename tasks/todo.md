@@ -340,18 +340,21 @@ version/hash binding from batch to draft approval.
 
 ### T13: Deliver the exact approved PDF through Gmail
 
+**Status:** Implementation complete in the current slice; live allowlisted-mailbox
+evidence remains pending.
+
 **Description:** Add MIME attachment transport and pre-send hash replay, then prove exact
 delivery to an allowlisted mailbox.
 
 **Acceptance criteria:**
 
-- [ ] Gmail MIME contains the exact approved filename, MIME type and bytes.
-- [ ] Pre-send replay blocks hash/mode/version mismatch.
+- [x] Gmail MIME contains the exact approved filename, MIME type and bytes.
+- [x] Pre-send replay blocks hash/mode/version mismatch.
 - [ ] Fake/Gmail contract tests and allowlisted mailbox evidence agree.
 
 **Verification:**
 
-- [ ] Unit MIME and provider contract tests pass.
+- [x] Unit MIME and provider contract tests pass.
 - [ ] Human-approved allowlisted mailbox receives matching SHA-256 bytes.
 
 **Dependencies:** T06, T12

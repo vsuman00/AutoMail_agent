@@ -80,8 +80,8 @@ async def test_status_reports_disconnected(db, base, settings: Settings) -> None
     assert status["sending_enabled"] is False
     assert status["provider_capabilities"] == {
         "provider": "fake",
-        "supports_pdf_attachments": False,
-        "attachment_modes": ["none"],
+        "supports_pdf_attachments": True,
+        "attachment_modes": ["none", "attachment"],
     }
 
 

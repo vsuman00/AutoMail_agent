@@ -43,7 +43,7 @@ from app.domain import audit, ratelimit, safety
 from app.domain.hashing import content_hash
 from app.domain.states import FollowupState, OutreachState, SendAttemptResult
 from app.domain.templates import OPT_OUT_LINE, render_template
-from app.providers.base import EmailProvider, ProviderMessage
+from app.providers.base import EmailProvider, ProviderAttachment, ProviderMessage
 from app.services import followup_service
 from app.services.resume_service import ResumeError, verify_reviewed_resume
 
@@ -171,18 +171,28 @@ async def execute_send(
     sender = decrypt_str(fernet, identity.email_enc)
     recipient = decrypt_str(fernet, contact.email_enc)
     attachment_ids: list[str] = []
+    attachment: ProviderAttachment | None = None
     if draft.attachment_mode == "attachment":
         if draft.resume_version_id is None or draft.attachment_sha256 is None:
             raise GateError("attachment_binding_missing")
         try:
-            _, asset, _ = await verify_reviewed_resume(
+            _, asset, content = await verify_reviewed_resume(
                 session, version_id=draft.resume_version_id, fernet=fernet
             )
         except ResumeError as exc:
             raise GateError("attachment_not_reviewable") from exc
         if asset.sha256 != draft.attachment_sha256:
             raise GateError("attachment_hash_mismatch")
+        capabilities = getattr(provider, "capabilities", None)
+        if capabilities is None or not capabilities.supports_pdf_attachments:
+            raise GateError("provider_pdf_attachment_unsupported")
         attachment_ids = [f"{draft.resume_version_id}:{asset.sha256}"]
+        attachment = ProviderAttachment(
+            filename=f"resume-{draft.resume_version_id}.pdf",
+            content_type="application/pdf",
+            content=content,
+            sha256=asset.sha256,
+        )
     elif draft.resume_version_id is not None or draft.attachment_sha256 is not None:
         raise GateError("attachment_binding_mismatch")
     recomputed = content_hash(
@@ -281,6 +291,7 @@ async def execute_send(
                 body=body,
                 rfc_message_id=outreach.rfc_message_id,
                 list_unsubscribe_mailto=sender,
+                attachment=attachment,
             ),
             idempotency_key=attempt.idempotency_key,
         )

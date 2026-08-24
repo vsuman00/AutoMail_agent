@@ -4,6 +4,7 @@ Builds the exact bytes submitted to Gmail: our stable Message-ID (the ADR-007
 reconciliation anchor), List-Unsubscribe header (ADR-015/D20), accurate From.
 """
 
+import hashlib
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -27,4 +28,15 @@ def build_mime(message: ProviderMessage, *, date_ts: float | None = None) -> byt
         # RFC 2369 — mailto form (one-click HTTPS deferred, DECISIONS D20)
         mime["List-Unsubscribe"] = f"<mailto:{message.list_unsubscribe_mailto}?subject=unsubscribe>"
     mime.set_content(message.body, subtype="plain", charset="utf-8")
+    if message.attachment is not None:
+        attachment = message.attachment
+        if hashlib.sha256(attachment.content).hexdigest() != attachment.sha256:
+            raise ValueError("attachment_hash_mismatch")
+        maintype, subtype = attachment.content_type.split("/", 1)
+        mime.add_attachment(
+            attachment.content,
+            maintype=maintype,
+            subtype=subtype,
+            filename=attachment.filename,
+        )
     return mime.as_bytes()

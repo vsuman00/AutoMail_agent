@@ -33,15 +33,22 @@ class ProviderCapabilities:
 def provider_capabilities_for_kind(provider_kind: str) -> ProviderCapabilities:
     """Return the explicit, versioned capability declaration for an adapter kind."""
     return {
-        "fake": ProviderCapabilities(provider="fake"),
-        # Gmail MIME attachment transport is intentionally enabled in T13 only.
-        "gmail": ProviderCapabilities(provider="gmail"),
+        "fake": ProviderCapabilities(provider="fake", supports_pdf_attachments=True),
+        "gmail": ProviderCapabilities(provider="gmail", supports_pdf_attachments=True),
     }.get(provider_kind, ProviderCapabilities(provider=provider_kind))
 
 
 def require_pdf_attachment_capability(capabilities: ProviderCapabilities) -> None:
     if not capabilities.supports_pdf_attachments:
         raise ValueError(f"provider {capabilities.provider} does not support PDF attachments")
+
+
+@dataclass(frozen=True)
+class ProviderAttachment:
+    filename: str
+    content_type: str
+    content: bytes
+    sha256: str
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,7 @@ class ProviderMessage:
     in_reply_to: str | None = None
     references: tuple[str, ...] = ()
     thread_id: str | None = None
+    attachment: ProviderAttachment | None = None
 
 
 @dataclass(frozen=True)

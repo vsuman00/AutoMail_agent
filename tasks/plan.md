@@ -150,7 +150,7 @@ Phase F: production and enterprise
 - [x] T10 Require approval for every follow-up draft.
 - [x] T11 Publish and enforce the PDF attachment capability contract.
 - [ ] T12 Store, scan, encrypt and bind reviewed PDF versions (implementation complete; restore drill pending).
-- [ ] T13 Deliver and reconcile the exact approved PDF through Gmail.
+- [ ] T13 Deliver and reconcile the exact approved PDF through Gmail (implementation complete; live evidence pending).
 - [ ] T14 Add manual and paste-grid recruiter intake through the shared importer.
 - [ ] T15 Add explicit selection and durable operation progress to the primary UI.
 
