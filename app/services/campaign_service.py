@@ -25,6 +25,10 @@ from app.db.models import (
 from app.domain import audit, policy, safety
 from app.domain.jurisdiction import resolve_policy_key
 from app.domain.states import CampaignState, OutreachState
+from app.providers.base import (
+    ProviderCapabilities,
+    require_pdf_attachment_capability,
+)
 
 
 class CampaignError(RuntimeError):
@@ -248,6 +252,7 @@ async def approve_campaign(
     identity: SendingIdentity,
     actor: str,
     clock: Clock,
+    provider_capabilities: ProviderCapabilities | None = None,
 ) -> None:
     """Freeze policy + membership snapshots (ARCH §11.1 entry conditions)."""
     if campaign.state != CampaignState.AWAITING_APPROVAL:
@@ -257,6 +262,18 @@ async def approve_campaign(
         raise CampaignError("template_version_not_linted_or_inactive")
     if not identity.physical_postal_address_enc:
         raise CampaignError("sender_postal_address_missing")  # O2 — CAN-SPAM
+    attachment_batch = await session.scalar(
+        select(CampaignBatch).where(
+            CampaignBatch.campaign_id == campaign.id,
+            CampaignBatch.attachment_mode == "attachment",
+        )
+    )
+    if attachment_batch is not None:
+        capabilities = provider_capabilities or ProviderCapabilities(provider="unconfigured")
+        try:
+            require_pdf_attachment_capability(capabilities)
+        except ValueError as exc:
+            raise CampaignError(str(exc)) from exc
     policies = (await session.execute(select(JurisdictionPolicy))).scalars().all()
     campaign.policy_snapshot = {
         "ruleset_version": policy.RULESET_VERSION,

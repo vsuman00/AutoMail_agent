@@ -17,6 +17,11 @@ export interface SettingsStatus {
   provider_kind: string;
   sheets_kind: string;
   sending_enabled: boolean;
+  provider_capabilities: {
+    provider: string;
+    supports_pdf_attachments: boolean;
+    attachment_modes: string[];
+  };
   gmail_active: boolean;
   sheets_active: boolean;
   gmail: {

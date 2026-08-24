@@ -13,6 +13,7 @@ from app.providers.base import (
     InboundMessage,
     ProviderMessage,
     ProviderResult,
+    provider_capabilities_for_kind,
 )
 from app.providers.dsn import DsnReport
 from app.providers.errors import CursorExpiredError
@@ -20,6 +21,7 @@ from app.providers.errors import CursorExpiredError
 
 class FakeProvider:
     name = "fake"
+    capabilities = provider_capabilities_for_kind(name)
 
     def __init__(self, script: dict[str, str] | None = None) -> None:
         self.script = script or {}

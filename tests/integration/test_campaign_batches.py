@@ -11,7 +11,14 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.api.routes.api_v1_campaigns import CampaignCreateBody
-from app.db.models import CampaignBatch, CampaignBatchContact, Contact, Job
+from app.db.models import (
+    CampaignBatch,
+    CampaignBatchContact,
+    Contact,
+    Job,
+    ResumeAsset,
+    ResumeVersion,
+)
 from app.services import campaign_service
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import import_csv
@@ -154,6 +161,47 @@ async def test_attachment_mode_requires_reviewed_resume(db, base, fernet, pepper
             contact_ids=[contacts[0].id],
             actor="user:owner",
             attachment_mode="attachment",
+        )
+
+
+async def test_unsupported_attachment_mode_fails_before_campaign_approval(
+    db, base, fernet, pepper, clock
+) -> None:
+    await import_csv(db, base, fernet, pepper, clock)
+    contacts = (await db.scalars(select(Contact))).all()
+    campaign = await campaign_service.create_campaign(
+        db,
+        name="unsupported-attach",
+        template_version_id=base.tv.id,
+        sending_identity_id=base.identity.id,
+        contact_ids=[contacts[0].id],
+        actor="user:owner",
+    )
+    asset = ResumeAsset(
+        user_id=base.user.id,
+        storage_path="resume/test.pdf",
+        mime_type="application/pdf",
+        size_bytes=10,
+        scan_status="clean",
+        sha256="a" * 64,
+    )
+    db.add(asset)
+    await db.flush()
+    version = ResumeVersion(asset_id=asset.id, label="approved", is_approved=True)
+    db.add(version)
+    await db.flush()
+    await campaign_service.create_batch(
+        db,
+        campaign=campaign,
+        contact_ids=[contacts[0].id],
+        actor="user:owner",
+        attachment_mode="attachment",
+        resume_version_id=version.id,
+    )
+    await campaign_service.run_eligibility(db, campaign=campaign, actor="user:owner", clock=clock)
+    with pytest.raises(campaign_service.CampaignError, match="does not support PDF attachments"):
+        await campaign_service.approve_campaign(
+            db, campaign=campaign, identity=base.identity, actor="user:owner", clock=clock
         )
 
 

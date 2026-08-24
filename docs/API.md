@@ -109,6 +109,24 @@ Every command/query declares required capability. Object-level workspace ownersh
 verified at service/repository boundary. Sensitive reads/exports are audited.
 Installation-admin support access does not imply workspace-content access.
 
+## Provider capability contract
+
+`GET /api/v1/settings` publishes the selected email adapter's capabilities under
+`provider_capabilities`. The current contract includes:
+
+```json
+{
+  "provider": "fake",
+  "supports_pdf_attachments": false,
+  "attachment_modes": ["none"]
+}
+```
+
+`attachment` batches are rejected during campaign approval unless the selected
+adapter explicitly reports `supports_pdf_attachments=true`. Capability absence is
+treated as unsupported. Fake and Gmail currently report `false` until the reviewed
+PDF storage, MIME delivery and reconciliation slices are complete in T12-T13.
+
 ## Rate and abuse controls
 
 API rate limits are separate from email send caps. Limits apply by installation,

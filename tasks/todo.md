@@ -288,19 +288,22 @@ content-hash approval before each follow-up send.
 
 ### T11: Publish the PDF attachment capability contract
 
+**Status:** Complete in the current implementation slice; adapters publish explicit
+fail-closed PDF capability and campaign approval enforces it.
+
 **Description:** Define provider capability discovery and block attachment mode unless
 the selected adapter supports exact reviewed PDF delivery.
 
 **Acceptance criteria:**
 
-- [ ] Fake and Gmail adapters publish explicit attachment capability.
-- [ ] Unsupported attachment mode fails before approval/send.
-- [ ] API/UI report capability without implying unavailable support.
+- [x] Fake and Gmail adapters publish explicit attachment capability.
+- [x] Unsupported attachment mode fails before approval/send.
+- [x] API/UI report capability without implying unavailable support.
 
 **Verification:**
 
-- [ ] Provider contract tests cover supported and unsupported adapters.
-- [ ] API capability response is documented and snapshot-tested.
+- [x] Provider contract tests cover supported and unsupported adapters.
+- [x] API capability response is documented and snapshot-tested.
 
 **Dependencies:** None; owner confirms PDF-only default
 

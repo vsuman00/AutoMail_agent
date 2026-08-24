@@ -24,6 +24,7 @@ from app.db.models import (
     TemplateVersion,
 )
 from app.domain import safety
+from app.providers.base import provider_capabilities_for_kind
 from app.services import campaign_service
 from app.services.campaign_service import CampaignError
 
@@ -188,7 +189,14 @@ async def campaign_action(
             await campaign_service.run_eligibility(db, campaign=campaign, actor=ACTOR, clock=clock)
         elif action == "approve":
             await campaign_service.approve_campaign(
-                db, campaign=campaign, identity=identity, actor=ACTOR, clock=clock
+                db,
+                campaign=campaign,
+                identity=identity,
+                actor=ACTOR,
+                clock=clock,
+                provider_capabilities=provider_capabilities_for_kind(
+                    request.app.state.settings.provider_kind
+                ),
             )
         elif action == "start":
             assert batch is not None

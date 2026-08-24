@@ -193,6 +193,18 @@ export default async function SettingsPage({
                     <code>{String(status.sending_enabled)}</code>
                   </td>
                 </tr>
+                <tr>
+                  <td className="py-1.5 pr-3 text-zinc-500">PDF attachments</td>
+                  <td className="py-1.5">
+                    <Badge
+                      tone={status.provider_capabilities.supports_pdf_attachments ? "green" : "amber"}
+                    >
+                      {status.provider_capabilities.supports_pdf_attachments
+                        ? "supported"
+                        : "not supported"}
+                    </Badge>
+                  </td>
+                </tr>
               </tbody>
             </table>
             <p className="mt-3 text-xs text-zinc-600">
@@ -205,4 +217,3 @@ export default async function SettingsPage({
     </>
   );
 }
-

@@ -15,6 +15,7 @@ from app.providers.base import (
     InboundMessage,
     ProviderMessage,
     ProviderResult,
+    provider_capabilities_for_kind,
 )
 from app.providers.dsn import looks_like_dsn, parse_dsn
 from app.providers.errors import CursorExpiredError, classify_status
@@ -61,6 +62,7 @@ def _to_inbound(raw: dict[str, Any]) -> InboundMessage:
 
 class GmailProvider:
     name = "gmail"
+    capabilities = provider_capabilities_for_kind(name)
 
     def __init__(self, transport: GmailTransport) -> None:
         self.transport = transport

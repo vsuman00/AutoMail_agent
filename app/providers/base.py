@@ -9,6 +9,42 @@ from app.providers.dsn import DsnReport
 
 
 @dataclass(frozen=True)
+class ProviderCapabilities:
+    """Provider features that policy may rely on before approval/send.
+
+    PDF attachment delivery stays fail-closed until an adapter can carry the
+    exact reviewed bytes through its transport. A provider must advertise this
+    explicitly; the absence of a capability is not support.
+    """
+
+    provider: str
+    supports_pdf_attachments: bool = False
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "provider": self.provider,
+            "supports_pdf_attachments": self.supports_pdf_attachments,
+            "attachment_modes": ["none", "attachment"]
+            if self.supports_pdf_attachments
+            else ["none"],
+        }
+
+
+def provider_capabilities_for_kind(provider_kind: str) -> ProviderCapabilities:
+    """Return the explicit, versioned capability declaration for an adapter kind."""
+    return {
+        "fake": ProviderCapabilities(provider="fake"),
+        # Gmail MIME attachment transport is intentionally enabled in T13 only.
+        "gmail": ProviderCapabilities(provider="gmail"),
+    }.get(provider_kind, ProviderCapabilities(provider=provider_kind))
+
+
+def require_pdf_attachment_capability(capabilities: ProviderCapabilities) -> None:
+    if not capabilities.supports_pdf_attachments:
+        raise ValueError(f"provider {capabilities.provider} does not support PDF attachments")
+
+
+@dataclass(frozen=True)
 class ProviderMessage:
     to: str
     from_address: str
@@ -57,6 +93,7 @@ class InboundBatch:
 
 class EmailProvider(Protocol):
     name: str
+    capabilities: ProviderCapabilities
 
     async def submit(self, message: ProviderMessage, *, idempotency_key: str) -> ProviderResult: ...
 

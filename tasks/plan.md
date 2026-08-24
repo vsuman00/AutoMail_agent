@@ -148,7 +148,7 @@ Phase F: production and enterprise
 ### Phase C: Complete Personal Workflow
 
 - [x] T10 Require approval for every follow-up draft.
-- [ ] T11 Publish and enforce the PDF attachment capability contract.
+- [x] T11 Publish and enforce the PDF attachment capability contract.
 - [ ] T12 Store, scan, encrypt and bind reviewed PDF versions.
 - [ ] T13 Deliver and reconcile the exact approved PDF through Gmail.
 - [ ] T14 Add manual and paste-grid recruiter intake through the shared importer.

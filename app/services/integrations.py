@@ -34,6 +34,7 @@ from app.db.models import (
     UserAccount,
 )
 from app.domain import audit
+from app.providers.base import provider_capabilities_for_kind
 from app.providers.factory import CLIENT_SECRET_PATH, KEYRING_GMAIL_ITEM
 from app.providers.gmail_api import GMAIL_SCOPES, GoogleApiTransport
 from app.sync.google_sheets import (
@@ -378,6 +379,7 @@ async def settings_status(db: AsyncSession, settings: Settings) -> dict[str, Any
         "provider_kind": settings.provider_kind,
         "sheets_kind": settings.sheets_kind,
         "sending_enabled": settings.sending_enabled,
+        "provider_capabilities": provider_capabilities_for_kind(settings.provider_kind).as_dict(),
         # a real adapter is active only outside dev (config asserts dev stays fake)
         "gmail_active": settings.provider_kind == GMAIL,
         "sheets_active": settings.sheets_kind == "google",

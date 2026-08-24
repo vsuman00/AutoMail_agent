@@ -78,6 +78,11 @@ async def test_status_reports_disconnected(db, base, settings: Settings) -> None
     assert status["sheets"]["document"] is None
     assert status["gmail"]["account_email"] is None
     assert status["sending_enabled"] is False
+    assert status["provider_capabilities"] == {
+        "provider": "fake",
+        "supports_pdf_attachments": False,
+        "attachment_modes": ["none"],
+    }
 
 
 async def test_status_reflects_connected_state(db, base, settings: Settings, monkeypatch) -> None:
