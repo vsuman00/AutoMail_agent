@@ -151,6 +151,8 @@ commit semantics to Gmail history and fallback message listing.
 
 ### T06: Reconcile every uncertain provider outcome
 
+Status: complete in the current implementation slice; initial/follow-up exception injection and reconciliation tests pass.
+
 **Description:** Normalize post-gate exceptions and timeout results into one
 provider-outcome-unknown state with one idempotent reconciliation job.
 

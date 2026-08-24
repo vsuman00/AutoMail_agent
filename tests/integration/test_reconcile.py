@@ -5,12 +5,21 @@ import pytest
 from sqlalchemy import select
 
 from app.db.models import DeliveryEvent, Job, SendAttempt
+from app.domain.states import FollowupState
 from app.providers.fake import FakeProvider
-from app.services import reconcile_service, send_orchestrator
+from app.services import followup_service, reconcile_service, send_orchestrator
+from app.services.send_orchestrator import UnknownOutcomeError
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import advance_to_sendable
 
 pytestmark = [requires_db, pytest.mark.integration, pytest.mark.failure]
+
+
+class ExplodingProvider:
+    name = "exploding"
+
+    async def submit(self, message, *, idempotency_key):
+        raise RuntimeError("socket dropped after provider handoff")
 
 
 async def _timeout_ctx(db, base, fernet, pepper, clock):
@@ -32,6 +41,71 @@ async def test_timeout_enqueues_reconcile_and_unknown(db, base, fernet, pepper, 
     assert job.payload["outreach_id"] == str(ctx.outreach.id)
     attempt = await db.scalar(select(SendAttempt).where(SendAttempt.outreach_id == ctx.outreach.id))
     assert attempt.result == "timeout_unknown"
+
+
+async def test_provider_exception_becomes_one_reconciliation_job(
+    db, base, fernet, pepper, clock
+) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    with pytest.raises(UnknownOutcomeError, match="provider_outcome_unknown"):
+        await send_orchestrator.execute_send(
+            db,
+            outreach_id=ctx.outreach.id,
+            provider=ExplodingProvider(),
+            fernet=fernet,
+            clock=clock,
+        )
+
+    await db.refresh(ctx.outreach)
+    assert ctx.outreach.state == "PROVIDER_OUTCOME_UNKNOWN"
+    attempt = await db.scalar(select(SendAttempt).where(SendAttempt.outreach_id == ctx.outreach.id))
+    assert attempt is not None and attempt.result == "timeout_unknown"
+    jobs = (
+        await db.scalars(
+            select(Job).where(
+                Job.queue == "reconcile",
+                Job.payload["outreach_id"].astext == str(ctx.outreach.id),
+            )
+        )
+    ).all()
+    assert len(jobs) == 1
+
+
+async def test_followup_provider_exception_also_reconciles(db, base, fernet, pepper, clock) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    accepted_provider = FakeProvider()
+    await send_orchestrator.execute_send(
+        db, outreach_id=ctx.outreach.id, provider=accepted_provider, fernet=fernet, clock=clock
+    )
+    ctx.campaign.followup_template_version_id = base.tv.id
+    schedule = await followup_service.schedule_followup(
+        db,
+        outreach=ctx.outreach,
+        campaign=ctx.campaign,
+        contact=ctx.contact,
+        clock=clock,
+    )
+    assert schedule is not None
+    schedule.state = FollowupState.DUE
+    await db.commit()
+
+    with pytest.raises(UnknownOutcomeError, match="provider_outcome_unknown"):
+        await send_orchestrator.execute_followup_send(
+            db,
+            outreach_id=ctx.outreach.id,
+            provider=ExplodingProvider(),
+            fernet=fernet,
+            clock=clock,
+        )
+
+    await db.refresh(ctx.outreach)
+    assert ctx.outreach.state == "PROVIDER_OUTCOME_UNKNOWN"
+    attempt = await db.scalar(
+        select(SendAttempt).where(
+            SendAttempt.outreach_id == ctx.outreach.id, SendAttempt.stage == "followup_1"
+        )
+    )
+    assert attempt is not None and attempt.result == "timeout_unknown"
 
 
 async def test_reconcile_finds_sent_and_resolves_accepted(db, base, fernet, pepper, clock) -> None:

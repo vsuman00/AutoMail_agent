@@ -11,7 +11,7 @@ the outcome is unknown; we NEVER blind-resubmit.
 """
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from cryptography.fernet import Fernet
 from sqlalchemy import select
@@ -61,6 +61,33 @@ class RateLimitExceeded(RuntimeError):
     def __init__(self, message: str, retry_after: timedelta | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+async def _schedule_reconciliation(
+    session: AsyncSession,
+    *,
+    outreach: Outreach,
+    attempt: SendAttempt,
+    now: datetime,
+    error_class: str,
+) -> None:
+    """Persist one unknown provider outcome and its idempotent lookup job."""
+    attempt.result = SendAttemptResult.TIMEOUT_UNKNOWN
+    attempt.error_class = error_class
+    outreach.state = OutreachState.PROVIDER_OUTCOME_UNKNOWN
+    await session.execute(
+        pg_insert(Job)
+        .values(
+            queue="reconcile",
+            payload={"outreach_id": str(outreach.id), "attempt_id": str(attempt.id)},
+            idempotency_key=f"job:reconcile:{outreach.id}:{attempt.id}",
+            correlation_id=outreach.id,
+            run_at=now + timedelta(minutes=5),
+            visible_at=now + timedelta(minutes=5),
+            max_attempts=4,
+        )
+        .on_conflict_do_nothing(index_elements=["idempotency_key"])
+    )
 
 
 async def execute_send(
@@ -209,18 +236,38 @@ async def execute_send(
     )
     await session.commit()  # gate committed — provider call happens outside the tx
 
-    result = await provider.submit(
-        ProviderMessage(
-            to=recipient,
-            from_address=sender,
-            from_name=identity.display_name,
-            subject=subject,
-            body=body,
-            rfc_message_id=outreach.rfc_message_id,
-            list_unsubscribe_mailto=sender,
-        ),
-        idempotency_key=attempt.idempotency_key,
-    )
+    try:
+        result = await provider.submit(
+            ProviderMessage(
+                to=recipient,
+                from_address=sender,
+                from_name=identity.display_name,
+                subject=subject,
+                body=body,
+                rfc_message_id=outreach.rfc_message_id,
+                list_unsubscribe_mailto=sender,
+            ),
+            idempotency_key=attempt.idempotency_key,
+        )
+    except Exception as exc:
+        await _schedule_reconciliation(
+            session,
+            outreach=outreach,
+            attempt=attempt,
+            now=now,
+            error_class="provider_exception",
+        )
+        await audit.record(
+            session,
+            actor="system:worker:send",
+            action="send.timeout_unknown",
+            entity_type="outreach",
+            entity_id=outreach.id,
+            correlation={"campaign_id": str(campaign.id)},
+            detail={"attempt_id": str(attempt.id), "error_class": "provider_exception"},
+        )
+        await session.commit()
+        raise UnknownOutcomeError("provider_outcome_unknown") from exc
 
     if result.kind == "retryable":
         # Provider asked us to back off (429/5xx) — revert to SCHEDULED so the
@@ -234,6 +281,26 @@ async def execute_send(
             if result.retry_after_seconds
             else None,
         )
+
+    if result.kind not in ("accepted", "rejected", "timeout"):
+        await _schedule_reconciliation(
+            session,
+            outreach=outreach,
+            attempt=attempt,
+            now=now,
+            error_class="provider_unknown_result",
+        )
+        await audit.record(
+            session,
+            actor="system:worker:send",
+            action="send.timeout_unknown",
+            entity_type="outreach",
+            entity_id=outreach.id,
+            correlation={"campaign_id": str(campaign.id)},
+            detail={"attempt_id": str(attempt.id), "error_class": "provider_unknown_result"},
+        )
+        await session.commit()
+        return attempt
 
     attempt.result = {
         "accepted": SendAttemptResult.ACCEPTED,
@@ -273,20 +340,12 @@ async def execute_send(
                 set_by="system:tripwire",
             )
     else:
-        outreach.state = OutreachState.PROVIDER_OUTCOME_UNKNOWN
-        # ADR-007: schedule reconciliation — the ONLY way this resolves.
-        await session.execute(
-            pg_insert(Job)
-            .values(
-                queue="reconcile",
-                payload={"outreach_id": str(outreach.id), "attempt_id": str(attempt.id)},
-                idempotency_key=f"job:reconcile:{outreach.id}:{attempt.id}",
-                correlation_id=outreach.id,
-                run_at=now + timedelta(minutes=5),
-                visible_at=now + timedelta(minutes=5),
-                max_attempts=4,
-            )
-            .on_conflict_do_nothing(index_elements=["idempotency_key"])
+        await _schedule_reconciliation(
+            session,
+            outreach=outreach,
+            attempt=attempt,
+            now=now,
+            error_class=result.error_class or "provider_timeout",
         )
     await audit.record(
         session,
@@ -495,21 +554,41 @@ async def execute_followup_send(
     )
     await session.commit()  # gate committed — provider call happens outside the tx
 
-    result = await provider.submit(
-        ProviderMessage(
-            to=recipient,
-            from_address=sender,
-            from_name=identity.display_name,
-            subject=subject,
-            body=body,
-            rfc_message_id=outreach.rfc_message_id,
-            list_unsubscribe_mailto=sender,
-            in_reply_to=outreach.rfc_message_id,
-            references=(outreach.rfc_message_id,),
-            thread_id=outreach.thread_id,
-        ),
-        idempotency_key=attempt.idempotency_key,
-    )
+    try:
+        result = await provider.submit(
+            ProviderMessage(
+                to=recipient,
+                from_address=sender,
+                from_name=identity.display_name,
+                subject=subject,
+                body=body,
+                rfc_message_id=outreach.rfc_message_id,
+                list_unsubscribe_mailto=sender,
+                in_reply_to=outreach.rfc_message_id,
+                references=(outreach.rfc_message_id,),
+                thread_id=outreach.thread_id,
+            ),
+            idempotency_key=attempt.idempotency_key,
+        )
+    except Exception as exc:
+        await _schedule_reconciliation(
+            session,
+            outreach=outreach,
+            attempt=attempt,
+            now=now,
+            error_class="provider_exception",
+        )
+        await audit.record(
+            session,
+            actor="system:worker:followup",
+            action="followup.timeout_unknown",
+            entity_type="outreach",
+            entity_id=outreach.id,
+            correlation={"campaign_id": str(campaign.id)},
+            detail={"attempt_id": str(attempt.id), "error_class": "provider_exception"},
+        )
+        await session.commit()
+        raise UnknownOutcomeError("provider_outcome_unknown") from exc
 
     if result.kind == "retryable":
         # Provider asked us to back off (429/5xx) — revert to PROVIDER_ACCEPTED so
@@ -525,6 +604,26 @@ async def execute_followup_send(
             if result.retry_after_seconds
             else None,
         )
+
+    if result.kind not in ("accepted", "rejected", "timeout"):
+        await _schedule_reconciliation(
+            session,
+            outreach=outreach,
+            attempt=attempt,
+            now=now,
+            error_class="provider_unknown_result",
+        )
+        await audit.record(
+            session,
+            actor="system:worker:followup",
+            action="followup.timeout_unknown",
+            entity_type="outreach",
+            entity_id=outreach.id,
+            correlation={"campaign_id": str(campaign.id)},
+            detail={"attempt_id": str(attempt.id), "error_class": "provider_unknown_result"},
+        )
+        await session.commit()
+        return attempt
 
     attempt.result = {
         "accepted": SendAttemptResult.ACCEPTED,
@@ -558,20 +657,12 @@ async def execute_followup_send(
                 set_by="system:tripwire",
             )
     else:
-        outreach.state = OutreachState.PROVIDER_OUTCOME_UNKNOWN
-        # ADR-007: schedule reconciliation — the ONLY way this resolves.
-        await session.execute(
-            pg_insert(Job)
-            .values(
-                queue="reconcile",
-                payload={"outreach_id": str(outreach.id), "attempt_id": str(attempt.id)},
-                idempotency_key=f"job:reconcile:{outreach.id}:{attempt.id}",
-                correlation_id=outreach.id,
-                run_at=now + timedelta(minutes=5),
-                visible_at=now + timedelta(minutes=5),
-                max_attempts=4,
-            )
-            .on_conflict_do_nothing(index_elements=["idempotency_key"])
+        await _schedule_reconciliation(
+            session,
+            outreach=outreach,
+            attempt=attempt,
+            now=now,
+            error_class=result.error_class or "provider_timeout",
         )
     await audit.record(
         session,
