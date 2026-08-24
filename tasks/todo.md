@@ -227,6 +227,8 @@ stable errors, terminal progress behavior and API acceptance semantics.
 
 ### T09: Make mandatory release checks explicit in CI
 
+Status: complete in the current implementation slice; CI now separates backend, frontend, migration replay and security/dependency gates with skip rejection.
+
 **Description:** Add frontend, migration replay, skip enforcement and security/dependency
 checks as separate mandatory CI jobs with retained evidence.
 
