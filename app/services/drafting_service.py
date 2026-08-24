@@ -15,6 +15,7 @@ back to the deterministic draft. The system never invents.
 import uuid
 
 from cryptography.fernet import Fernet
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +27,8 @@ from app.core.config import Settings
 from app.core.crypto import decrypt_str, encrypt_str
 from app.db.models import (
     Campaign,
+    CampaignBatch,
+    CampaignBatchContact,
     CandidateClaim,
     CandidateProfile,
     Contact,
@@ -33,6 +36,8 @@ from app.db.models import (
     Job,
     MessageDraft,
     Outreach,
+    ResumeAsset,
+    ResumeVersion,
     SendingIdentity,
     TemplateVersion,
 )
@@ -112,6 +117,9 @@ async def generate_draft(
     sender = decrypt_str(fernet, identity.email_enc)
     recipient = decrypt_str(fernet, contact.email_enc)
     address = decrypt_str(fernet, identity.physical_postal_address_enc or "")
+    attachment_mode, resume_version_id, attachment_sha256 = await _attachment_binding(
+        session, outreach=outreach, profile=profile
+    )
 
     if settings is not None and gateway is not None and settings.llm_mode != "off":
         agent_draft = await _try_agent_draft(
@@ -129,6 +137,9 @@ async def generate_draft(
             gateway=gateway,
             job_text=job_text,
             clock=clock,
+            attachment_mode=attachment_mode,
+            resume_version_id=resume_version_id,
+            attachment_sha256=attachment_sha256,
         )
         if agent_draft is not None:
             return agent_draft
@@ -163,7 +174,52 @@ async def generate_draft(
         warnings=warnings,
         actor=actor,
         clock=clock,
+        attachment_mode=attachment_mode,
+        resume_version_id=resume_version_id,
+        attachment_sha256=attachment_sha256,
     )
+
+
+async def _attachment_binding(
+    session: AsyncSession, *, outreach: Outreach, profile: CandidateProfile
+) -> tuple[str, uuid.UUID | None, str | None]:
+    """Resolve the sealed batch's exact reviewed PDF, if this batch uses one."""
+    batch = await session.scalar(
+        select(CampaignBatch)
+        .join(CampaignBatchContact, CampaignBatchContact.batch_id == CampaignBatch.id)
+        .where(
+            CampaignBatchContact.campaign_contact_id == outreach.campaign_contact_id,
+            CampaignBatch.state == "sealed",
+        )
+    )
+    if batch is None:
+        resume_id = profile.default_resume_version_id
+        if resume_id is None:
+            return "none", None, None
+        version = await session.get(ResumeVersion, resume_id)
+        asset = await session.get(ResumeAsset, version.asset_id) if version else None
+        if (
+            version is None
+            or asset is None
+            or not version.is_approved
+            or asset.scan_status != "clean"
+            or not asset.blob_enc
+        ):
+            raise RuntimeError("attachment_not_reviewable")
+        return "attachment", version.id, asset.sha256
+    if batch.attachment_mode != "attachment":
+        return "none", None, None
+    version = await session.get(ResumeVersion, batch.resume_version_id)
+    asset = await session.get(ResumeAsset, version.asset_id) if version else None
+    if (
+        version is None
+        or asset is None
+        or not version.is_approved
+        or asset.scan_status != "clean"
+        or not asset.blob_enc
+    ):
+        raise RuntimeError("attachment_not_reviewable")
+    return "attachment", version.id, asset.sha256
 
 
 async def _try_agent_draft(
@@ -182,6 +238,9 @@ async def _try_agent_draft(
     gateway: Gateway,
     job_text: str,
     clock: Clock,
+    attachment_mode: str,
+    resume_version_id: uuid.UUID | None,
+    attachment_sha256: str | None,
 ) -> MessageDraft | None:
     """Agent attempt inside a savepoint; returns None on any failure so the
     caller falls back. `agent_run` holds only schema-validated, QA-gated
@@ -260,6 +319,9 @@ async def _try_agent_draft(
         warnings=list(output.warnings) + list(check.warnings),
         actor=f"agent:{result.run.id}",
         clock=clock,
+        attachment_mode=attachment_mode,
+        resume_version_id=resume_version_id,
+        attachment_sha256=attachment_sha256,
     )
 
 
@@ -282,16 +344,23 @@ async def _persist(
     warnings: list[str],
     actor: str,
     clock: Clock,
+    attachment_mode: str,
+    resume_version_id: uuid.UUID | None,
+    attachment_sha256: str | None,
 ) -> MessageDraft:
     attachments = (
-        [str(profile.default_resume_version_id)] if profile.default_resume_version_id else []
+        [f"{resume_version_id}:{attachment_sha256}"]
+        if attachment_mode == "attachment" and resume_version_id and attachment_sha256
+        else []
     )
     draft = MessageDraft(
         outreach_id=outreach.id,
         stage="initial",
         subject_enc=encrypt_str(fernet, subject),
         body_enc=encrypt_str(fernet, body),
-        resume_version_id=profile.default_resume_version_id,
+        resume_version_id=resume_version_id,
+        attachment_mode=attachment_mode,
+        attachment_sha256=attachment_sha256,
         content_hash=content_hash(
             subject=subject,
             body=body,

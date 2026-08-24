@@ -141,6 +141,8 @@ def draft_json(draft: MessageDraft) -> dict[str, Any]:
         "id": str(draft.id),
         "outreach_id": str(draft.outreach_id),
         "stage": draft.stage,
+        "attachment_mode": draft.attachment_mode,
+        "attachment_sha256": draft.attachment_sha256,
         "origin": draft.origin,
         "agent_run_id": _uuid(draft.agent_run_id),
         "qa_status": draft.qa_status,

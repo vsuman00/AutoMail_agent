@@ -124,6 +124,8 @@ export interface Draft {
   id: string;
   outreach_id: string;
   stage: string;
+  attachment_mode: string;
+  attachment_sha256: string | null;
   origin: string;
   agent_run_id: string | null;
   qa_status: string;

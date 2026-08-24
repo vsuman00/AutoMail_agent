@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.api.routes.api_v1_campaigns import CampaignCreateBody
+from app.core.crypto import encrypt_str
 from app.db.models import (
     CampaignBatch,
     CampaignBatchContact,
@@ -19,11 +20,13 @@ from app.db.models import (
     ResumeAsset,
     ResumeVersion,
 )
-from app.services import campaign_service
+from app.services import campaign_service, resume_service
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import import_csv
 
 pytestmark = [requires_db, pytest.mark.integration]
+
+PDF_BYTES = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF"
 
 
 def test_campaign_creation_contract_requires_explicit_contacts() -> None:
@@ -33,6 +36,31 @@ def test_campaign_creation_contract_requires_explicit_contacts() -> None:
             template_version_id=uuid.uuid4(),
             sending_identity_id=uuid.uuid4(),
         )
+
+
+async def test_resume_is_encrypted_reviewed_and_hash_bound(db, base, fernet) -> None:
+    version = await resume_service.upload_resume(
+        db,
+        user_id=base.user.id,
+        filename="resume.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+        label="v1",
+        max_bytes=1024,
+        fernet=fernet,
+    )
+    asset = await db.get(ResumeAsset, version.asset_id)
+    assert asset is not None and asset.blob_enc is not None and asset.blob_enc != PDF_BYTES.decode()
+    assert version.is_approved is False
+    await resume_service.approve_resume(db, version=version, fernet=fernet)
+    _, _, restored = await resume_service.verify_reviewed_resume(
+        db, version_id=version.id, fernet=fernet
+    )
+    assert restored == PDF_BYTES
+
+    asset.sha256 = "0" * 64
+    with pytest.raises(resume_service.ResumeError, match="hash_mismatch"):
+        await resume_service.verify_reviewed_resume(db, version_id=version.id, fernet=fernet)
 
 
 async def test_campaign_service_rejects_empty_selection(db, base) -> None:
@@ -184,6 +212,7 @@ async def test_unsupported_attachment_mode_fails_before_campaign_approval(
         size_bytes=10,
         scan_status="clean",
         sha256="a" * 64,
+        blob_enc=encrypt_str(fernet, "dGVzdA=="),
     )
     db.add(asset)
     await db.flush()

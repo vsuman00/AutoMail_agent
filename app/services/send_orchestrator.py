@@ -45,6 +45,7 @@ from app.domain.states import FollowupState, OutreachState, SendAttemptResult
 from app.domain.templates import OPT_OUT_LINE, render_template
 from app.providers.base import EmailProvider, ProviderMessage
 from app.services import followup_service
+from app.services.resume_service import ResumeError, verify_reviewed_resume
 
 
 class GateError(RuntimeError):
@@ -169,10 +170,25 @@ async def execute_send(
     body = decrypt_str(fernet, draft.body_enc)
     sender = decrypt_str(fernet, identity.email_enc)
     recipient = decrypt_str(fernet, contact.email_enc)
+    attachment_ids: list[str] = []
+    if draft.attachment_mode == "attachment":
+        if draft.resume_version_id is None or draft.attachment_sha256 is None:
+            raise GateError("attachment_binding_missing")
+        try:
+            _, asset, _ = await verify_reviewed_resume(
+                session, version_id=draft.resume_version_id, fernet=fernet
+            )
+        except ResumeError as exc:
+            raise GateError("attachment_not_reviewable") from exc
+        if asset.sha256 != draft.attachment_sha256:
+            raise GateError("attachment_hash_mismatch")
+        attachment_ids = [f"{draft.resume_version_id}:{asset.sha256}"]
+    elif draft.resume_version_id is not None or draft.attachment_sha256 is not None:
+        raise GateError("attachment_binding_mismatch")
     recomputed = content_hash(
         subject=subject,
         body=body,
-        attachment_ids=[str(draft.resume_version_id)] if draft.resume_version_id else [],
+        attachment_ids=attachment_ids,
         sender=sender,
         recipient=recipient,
     )

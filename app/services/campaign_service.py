@@ -18,6 +18,8 @@ from app.db.models import (
     JurisdictionPolicy,
     Outreach,
     PolicyDecision,
+    ResumeAsset,
+    ResumeVersion,
     SendingIdentity,
     SuppressionEntry,
     TemplateVersion,
@@ -65,6 +67,17 @@ async def create_batch(
         raise CampaignError(f"attachment_mode must be one of {BATCH_ATTACHMENT_MODES}")
     if attachment_mode == "attachment" and resume_version_id is None:
         raise CampaignError("attachment mode requires a reviewed resume_version_id")
+    if attachment_mode == "attachment":
+        resume = await session.get(ResumeVersion, resume_version_id)
+        asset = await session.get(ResumeAsset, resume.asset_id) if resume else None
+        if (
+            resume is None
+            or asset is None
+            or not resume.is_approved
+            or asset.scan_status != "clean"
+            or not asset.blob_enc
+        ):
+            raise CampaignError("attachment mode requires a reviewed resume_version_id")
 
     members = {
         row[0]

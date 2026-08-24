@@ -127,6 +127,15 @@ adapter explicitly reports `supports_pdf_attachments=true`. Capability absence i
 treated as unsupported. Fake and Gmail currently report `false` until the reviewed
 PDF storage, MIME delivery and reconciliation slices are complete in T12-T13.
 
+Resume workflow:
+
+- `POST /api/v1/resumes` with a PDF multipart upload stores encrypted bytes and returns
+  an unapproved `version_id` plus its SHA-256 metadata.
+- `POST /api/v1/resumes/{version_id}/approve` verifies the decrypted bytes and marks the
+  immutable version reviewed.
+- Attachment batches must reference that reviewed version; changed, missing or
+  quarantined bytes fail the send gate.
+
 ## Rate and abuse controls
 
 API rate limits are separate from email send caps. Limits apply by installation,

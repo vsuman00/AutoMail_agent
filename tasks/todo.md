@@ -314,18 +314,21 @@ the selected adapter supports exact reviewed PDF delivery.
 
 ### T12: Store and bind reviewed PDF versions
 
+**Status:** Implementation complete in the current slice; the separate backup/restore
+fixture remains pending before closing this task.
+
 **Description:** Add encrypted PDF blob storage, scan/quarantine state and immutable
 version/hash binding from batch to draft approval.
 
 **Acceptance criteria:**
 
-- [ ] Only valid, size-bounded, scanned PDF bytes become reviewable.
-- [ ] Approval binds blob version, SHA-256 hash and attachment/link mode.
-- [ ] Changed, missing or quarantined bytes invalidate approval and block send.
+- [x] Only valid, size-bounded, scanned PDF bytes become reviewable.
+- [x] Approval binds blob version, SHA-256 hash and attachment/link mode.
+- [x] Changed, missing or quarantined bytes invalidate approval and block send.
 
 **Verification:**
 
-- [ ] Upload, tamper, missing-blob and quarantine tests pass.
+- [x] Upload, tamper, missing-blob and quarantine tests pass.
 - [ ] Backup/restore fixture preserves encrypted bytes and metadata integrity.
 
 **Dependencies:** T03, T11

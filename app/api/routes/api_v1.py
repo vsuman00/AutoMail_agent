@@ -9,7 +9,7 @@ covers these routes (only /api/healthz is public).
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
@@ -31,13 +31,15 @@ from app.db.models import (
     DraftClaimReference,
     MessageDraft,
     Outreach,
+    ResumeAsset,
+    ResumeVersion,
     SafetyControl,
     SendAttempt,
     SuppressionEntry,
     UserAccount,
 )
 from app.domain import audit
-from app.services import approval_service, followup_service, import_service
+from app.services import approval_service, followup_service, import_service, resume_service
 from app.services.approval_service import ApprovalError
 
 router = APIRouter(tags=["api-v1"])
@@ -54,6 +56,57 @@ class ClaimActionBody(BaseModel):
 
 class ClaimsImportBody(BaseModel):
     resume_block: str
+
+
+@router.post("/resumes", status_code=201)
+async def upload_resume(
+    request: Request,
+    db: Db,
+    fernet: FernetDep,
+    file: UploadFile,
+    label: str = Form(""),
+) -> dict[str, Any]:
+    """Store one bounded, encrypted PDF version in quarantine/review state."""
+    user_id = await db.scalar(select(UserAccount.id).limit(1))
+    if user_id is None:
+        raise HTTPException(status_code=400, detail="no user — run scripts/seed_dev.py first")
+    try:
+        version = await resume_service.upload_resume(
+            db,
+            user_id=user_id,
+            filename=file.filename or "resume.pdf",
+            content=await file.read(),
+            content_type=file.content_type,
+            label=label,
+            max_bytes=request.app.state.settings.max_upload_bytes,
+            fernet=fernet,
+        )
+    except resume_service.ResumeError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    asset = await db.get(ResumeAsset, version.asset_id)
+    return {
+        "version_id": str(version.id),
+        "asset_id": str(version.asset_id),
+        "is_approved": version.is_approved,
+        "scan_status": asset.scan_status if asset else None,
+        "sha256": asset.sha256 if asset else None,
+    }
+
+
+@router.post("/resumes/{version_id}/approve")
+async def approve_resume(db: Db, fernet: FernetDep, version_id: uuid.UUID) -> dict[str, bool | str]:
+    version = await db.get(ResumeVersion, version_id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="resume version not found")
+    try:
+        await resume_service.approve_resume(db, version=version, fernet=fernet)
+    except resume_service.ResumeError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return {"version_id": str(version.id), "is_approved": version.is_approved}
 
 
 @router.get("/dashboard")

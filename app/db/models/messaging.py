@@ -62,6 +62,8 @@ class MessageDraft(Base):
     subject_enc: Mapped[str] = mapped_column(Text)
     body_enc: Mapped[str] = mapped_column(Text)
     resume_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    attachment_mode: Mapped[str] = mapped_column(String(20), default="none")
+    attachment_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     content_hash: Mapped[str] = mapped_column(String(64))
     origin: Mapped[str] = mapped_column(String(20), default="deterministic")
     agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
