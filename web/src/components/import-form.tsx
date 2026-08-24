@@ -4,7 +4,8 @@ import { useActionState } from "react";
 
 import { SubmitButton } from "@/components/forms";
 import { inputCls } from "@/components/ui";
-import { uploadImportAction, type ImportResult } from "@/lib/actions";
+import { intakeContactsAction, uploadImportAction, type ImportResult } from "@/lib/actions";
+import type { ImportSummary } from "@/lib/types";
 
 /** CSV/XLSX upload form — shows the import summary (incl. quarantined rows)
  * returned by the server action, no redirect needed. */
@@ -40,41 +41,63 @@ export function ImportForm() {
       ) : null}
 
       {state?.ok === true ? (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <SummaryStat label="Rows" value={state.summary.total} />
-            <SummaryStat label="Imported" value={state.summary.imported} tone="text-emerald-300" />
-            <SummaryStat label="Duplicates" value={state.summary.duplicates} tone="text-amber-300" />
-            <SummaryStat
-              label="Quarantined"
-              value={state.summary.quarantined.length}
-              tone={state.summary.quarantined.length ? "text-red-300" : "text-zinc-50"}
-            />
+        <ImportSummaryView summary={state.summary} />
+      ) : null}
+    </div>
+  );
+}
+
+export function ManualImportForm() {
+  const [state, formAction] = useActionState<ImportResult | null, FormData>(
+    (_prev, formData) => intakeContactsAction(formData),
+    null,
+  );
+  return (
+    <div className="space-y-4">
+      <form action={formAction} className="grid gap-3 sm:grid-cols-2">
+        <input type="hidden" name="mode" value="manual" />
+        {(["email", "name", "company", "title", "region"] as const).map((name) => (
+          <div key={name} className={name === "email" ? "sm:col-span-2" : ""}>
+            <label htmlFor={`manual-${name}`} className="mb-1 block text-xs font-medium uppercase tracking-wide text-zinc-500">
+              {name}
+            </label>
+            <input id={`manual-${name}`} name={name} required={name === "email"} className={inputCls} />
           </div>
-          <p className="text-xs text-zinc-500">Batch {state.summary.batch_id}</p>
-          {state.summary.quarantined.length > 0 ? (
-            <div className="overflow-hidden rounded-lg border border-zinc-800">
-              <table className="w-full border-collapse">
-                <thead className="bg-zinc-900">
-                  <tr>
-                    <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">Row</th>
-                    <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">Reason</th>
-                    <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500">Email (as written)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.summary.quarantined.map((row, i) => (
-                    <tr key={i} className="border-t border-zinc-800/80">
-                      <td className="px-3 py-2 text-sm tabular-nums text-zinc-400">{String(row.row_no ?? row.row ?? i + 2)}</td>
-                      <td className="px-3 py-2 text-sm text-red-300">{String(row.error ?? "quarantined")}</td>
-                      <td className="px-3 py-2 text-sm text-zinc-400">{String(row.email ?? "—")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-        </div>
+        ))}
+        <SubmitButton>Validate manual contact</SubmitButton>
+      </form>
+      <form action={formAction} className="space-y-2">
+        <input type="hidden" name="mode" value="paste" />
+        <label htmlFor="paste-grid" className="block text-xs font-medium uppercase tracking-wide text-zinc-500">
+          Paste grid (header row, then tab- or comma-separated rows)
+        </label>
+        <textarea id="paste-grid" name="grid" rows={6} className={inputCls} placeholder="email\tname\tcompany\nrecruiter@example.com\tJane Doe\tAcme" />
+        <SubmitButton>Validate pasted rows</SubmitButton>
+      </form>
+      {state?.ok === false ? <p className="text-sm text-red-300">{state.error}</p> : null}
+      {state?.ok === true ? <ImportSummaryView summary={state.summary} /> : null}
+    </div>
+  );
+}
+
+function ImportSummaryView({ summary }: { summary: ImportSummary }) {
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <SummaryStat label="Rows" value={summary.total} />
+        <SummaryStat label="Imported" value={summary.imported} tone="text-emerald-300" />
+        <SummaryStat label="Duplicates" value={summary.duplicates} tone="text-amber-300" />
+        <SummaryStat label="Quarantined" value={summary.quarantined.length} tone={summary.quarantined.length ? "text-red-300" : "text-zinc-50"} />
+      </div>
+      <p className="text-xs text-zinc-500">Batch {summary.batch_id}</p>
+      {summary.quarantined.length > 0 ? (
+        <ul className="space-y-1 text-xs text-red-300">
+          {summary.quarantined.map((row, index) => (
+            <li key={index}>
+              Row {String(row.row_no ?? index + 2)}: {String(row.error ?? "quarantined")} ({String(row.email ?? "no email")})
+            </li>
+          ))}
+        </ul>
       ) : null}
     </div>
   );

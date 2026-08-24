@@ -273,6 +273,39 @@ export async function uploadImportAction(formData: FormData): Promise<ImportResu
   }
 }
 
+function parsePasteGrid(raw: string): Record<string, string>[] {
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length < 2) return [];
+  const delimiter = lines[0].includes("\t") ? "\t" : ",";
+  const headers = lines[0].split(delimiter).map((value) => value.trim());
+  return lines.slice(1).map((line) => {
+    const values = line.split(delimiter);
+    return Object.fromEntries(headers.map((header, index) => [header, values[index]?.trim() ?? ""]));
+  });
+}
+
+export async function intakeContactsAction(formData: FormData): Promise<ImportResult> {
+  const source = field(formData, "mode") === "paste" ? "paste" : "manual";
+  const rows = source === "manual"
+    ? [{
+        email: field(formData, "email"),
+        name: field(formData, "name"),
+        company: field(formData, "company"),
+        title: field(formData, "title"),
+        region: field(formData, "region"),
+      }]
+    : parsePasteGrid(field(formData, "grid"));
+  if (rows.length === 0) return { ok: false, error: "Add one manual row or a header plus pasted rows." };
+  try {
+    const summary = await apiPost<ImportSummary>("/api/v1/contacts/intake", { source, rows });
+    revalidatePath("/");
+    revalidatePath("/campaigns");
+    return { ok: true, summary };
+  } catch (err) {
+    return { ok: false, error: err instanceof ApiError ? err.message : "Intake failed." };
+  }
+}
+
 // --------------------------------------------------------------------- ops
 
 export async function runRetentionAction(): Promise<void> {

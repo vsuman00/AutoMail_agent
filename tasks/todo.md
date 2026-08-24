@@ -366,18 +366,21 @@ delivery to an allowlisted mailbox.
 
 ### T14: Add manual and paste-grid recruiter intake
 
+**Status:** Implementation complete in the current slice; live browser interaction
+evidence remains pending.
+
 **Description:** Route manual and pasted rows through the same validation, provenance,
 deduplication, suppression and quarantine pipeline as file imports.
 
 **Acceptance criteria:**
 
-- [ ] Manual/paste/file inputs produce equivalent normalized records and provenance.
-- [ ] Duplicate, invalid and suppressed rows are reported per row.
-- [ ] No input path bypasses import limits or workspace scope.
+- [x] Manual/paste/file inputs produce equivalent normalized records and provenance.
+- [x] Duplicate, invalid and suppressed rows are reported per row.
+- [x] No input path bypasses import limits or workspace scope.
 
 **Verification:**
 
-- [ ] Import integration tests cover mixed valid/invalid pasted rows.
+- [x] Import integration tests cover mixed valid/invalid pasted rows.
 - [ ] UI/API manual entry and paste flows pass accessibility/basic interaction checks.
 
 **Dependencies:** T08

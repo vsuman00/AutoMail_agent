@@ -1,4 +1,4 @@
-import { ImportForm } from "@/components/import-form";
+import { ImportForm, ManualImportForm } from "@/components/import-form";
 import { Card, PageHeader } from "@/components/ui";
 
 export default function ImportPage() {
@@ -11,6 +11,9 @@ export default function ImportPage() {
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
         <Card title="Upload">
           <ImportForm />
+        </Card>
+        <Card title="Manual or paste-grid intake">
+          <ManualImportForm />
         </Card>
         <Card title="Expected columns">
           <ul className="space-y-1.5 text-sm text-zinc-400">

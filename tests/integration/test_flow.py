@@ -6,10 +6,10 @@ from sqlalchemy import func, select
 
 from app.db.models import AuditEvent, Contact, DeliveryEvent, Job, Outreach, SendAttempt
 from app.providers.fake import FakeProvider
-from app.services import campaign_service
+from app.services import campaign_service, import_service
 from app.workers.handlers import build_send_handler
 from app.workers.runner import run_once
-from tests.integration.conftest import requires_db
+from tests.integration.conftest import FakeMx, requires_db
 from tests.integration.helpers import import_csv
 
 pytestmark = [requires_db, pytest.mark.integration]
@@ -41,6 +41,61 @@ async def test_import_quarantine_and_dedup(db, base, fernet, pepper, clock) -> N
     again = await import_csv(db, base, fernet, pepper, clock, MESSY_CSV)
     assert again.duplicates == 3
     assert again.imported == 0
+
+
+async def test_paste_rows_share_validation_dedup_and_suppression_pipeline(
+    db, base, fernet, pepper, clock
+) -> None:
+    rows = [
+        {"email": "paste@acme.com", "name": "Paste Person", "company": "Acme"},
+        {"email": "paste@acme.com", "name": "Duplicate", "company": "Acme"},
+        {"email": "not-an-email", "name": "Invalid", "company": "Acme"},
+    ]
+    first = await import_service.run_rows_import(
+        db,
+        user_id=base.user.id,
+        rows=rows,
+        source_type="paste",
+        source_reference="paste:ui",
+        clock=clock,
+        fernet=fernet,
+        pepper=pepper,
+        mx=FakeMx(),
+        max_rows=10,
+    )
+    assert first.imported == 1
+    assert first.duplicates == 1
+    assert {row["error"] for row in first.quarantined} == {"normalize:must contain exactly one @"}
+
+    from app.core.crypto import email_hash
+    from app.db.models import SuppressionEntry
+    from app.domain.emails import normalize_email
+
+    suppressed_email = normalize_email("suppressed@acme.com")
+    db.add(
+        SuppressionEntry(
+            email_hash=email_hash(pepper, suppressed_email.hash_input),
+            scope="email",
+            reason="unsubscribe",
+            source="test",
+            created_by="test",
+        )
+    )
+    await db.commit()
+    second = await import_service.run_rows_import(
+        db,
+        user_id=base.user.id,
+        rows=[{"email": "suppressed@acme.com", "name": "Opted out"}],
+        source_type="manual",
+        source_reference="manual:ui",
+        clock=clock,
+        fernet=fernet,
+        pepper=pepper,
+        mx=FakeMx(),
+        max_rows=10,
+    )
+    assert second.imported == 0
+    assert second.quarantined[0]["error"] == "suppressed_email"
 
 
 async def test_full_campaign_flow_sends_exactly_once(

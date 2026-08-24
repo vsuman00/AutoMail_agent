@@ -17,7 +17,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
 from app.core.crypto import email_hash, encrypt_str
-from app.db.models import Company, Contact, ContactAttribute, ImportBatch, ImportRow
+from app.core.uploads import UploadRejected
+from app.db.models import (
+    Company,
+    Contact,
+    ContactAttribute,
+    ImportBatch,
+    ImportRow,
+    SuppressionEntry,
+)
 from app.domain import audit
 from app.domain.disposable import is_disposable
 from app.domain.emails import EmailNormalizationError, NormalizedEmail, normalize_email, syntax_ok
@@ -72,6 +80,54 @@ def parse_xlsx(content: bytes) -> list[dict[str, str]]:
     ]
 
 
+async def run_rows_import(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    rows: list[dict[str, str]],
+    source_type: str,
+    source_reference: str,
+    clock: Clock,
+    fernet: Fernet,
+    pepper: bytes,
+    mx: MxChecker | None = None,
+    max_rows: int | None = None,
+) -> ImportSummary:
+    """Route manual and paste-grid rows through the file importer unchanged."""
+    if not rows:
+        raise UploadRejected("empty_input")
+    if max_rows is not None and len(rows) > max_rows:
+        raise UploadRejected("too_many_rows", f"{len(rows)} > {max_rows}")
+    fieldnames = list(dict.fromkeys(key.strip() for row in rows for key in row if key.strip()))
+    if not fieldnames or len(fieldnames) > 50:
+        raise UploadRejected("invalid_columns")
+    normalized_rows: list[dict[str, str]] = []
+    for row in rows:
+        normalized: dict[str, str] = {}
+        for key in fieldnames:
+            value = row.get(key, "")
+            if len(key) > 100 or len(value) > 2_000:
+                raise UploadRejected("cell_too_large")
+            normalized[key] = value
+        normalized_rows.append(normalized)
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerows(normalized_rows)
+    return await run_import(
+        session,
+        user_id=user_id,
+        filename=source_reference,
+        content=stream.getvalue().encode("utf-8"),
+        source_type=source_type,
+        clock=clock,
+        fernet=fernet,
+        pepper=pepper,
+        mx=mx,
+        max_rows=max_rows,
+    )
+
+
 async def _get_or_create_company(session: AsyncSession, name: str) -> Company | None:
     from sqlalchemy import func
 
@@ -105,8 +161,6 @@ async def run_import(
     rows = parse_xlsx(content) if source_type == "xlsx" else parse_csv(content)
     if max_rows is not None and len(rows) > max_rows:
         # Upload hardening (ARCH §22): refuse before writing anything.
-        from app.core.uploads import UploadRejected
-
         raise UploadRejected("too_many_rows", f"{len(rows)} > {max_rows}")
     mx = mx or MxChecker()
     batch = ImportBatch(user_id=user_id, source_type=source_type, source_reference=filename)
@@ -148,6 +202,15 @@ async def run_import(
                 )
                 if existing is not None:
                     status, error = "duplicate", "already_in_contacts"
+                else:
+                    suppressed = await session.scalar(
+                        select(SuppressionEntry.id).where(
+                            SuppressionEntry.email_hash == row_hash,
+                            SuppressionEntry.active.is_(True),
+                        )
+                    )
+                    if suppressed is not None:
+                        error = "suppressed_email"
 
         if not error and normalized is not None:
             company = await _get_or_create_company(
@@ -160,7 +223,7 @@ async def run_import(
                 display_name=(raw.get(mapping.get("name", ""), "") or "").strip(),
                 job_title=(raw.get(mapping.get("title", ""), "") or "").strip() or None,
                 company_id=company.id if company else None,
-                source_type=source_type,
+                source_type="manual" if source_type == "paste" else source_type,
                 source_reference=f"{filename}#row{i}",
                 source_collected_at=clock.now(),
                 region=(raw.get(mapping.get("region", ""), "") or "").strip().upper()[:2] or None,

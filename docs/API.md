@@ -137,6 +137,14 @@ Resume workflow:
 - Attachment batches must reference that reviewed version; changed, missing or
   quarantined bytes fail the send gate.
 
+Contact intake workflow:
+
+- `POST /api/v1/contacts/intake` accepts `{ "source": "manual"|"paste", "rows": [...] }`.
+- Rows are capped, normalized and passed through the same importer as CSV/XLSX, so
+  duplicates, invalid addresses and active suppressions are reported per row.
+- `paste` remains in `import_batch.source_type` and `source_reference`; the resulting
+  contact uses the schema-approved `manual` source type.
+
 ## Rate and abuse controls
 
 API rate limits are separate from email send caps. Limits apply by installation,

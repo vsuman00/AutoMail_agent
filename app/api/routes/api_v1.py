@@ -7,10 +7,10 @@ covers these routes (only /api/healthz is public).
 """
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.api import serializers as json
@@ -56,6 +56,21 @@ class ClaimActionBody(BaseModel):
 
 class ClaimsImportBody(BaseModel):
     resume_block: str
+
+
+class ContactIntakeBody(BaseModel):
+    source: Literal["manual", "paste"]
+    rows: list[dict[str, str]] = Field(min_length=1, max_length=5000)
+
+
+def _import_summary(summary: import_service.ImportSummary) -> dict[str, Any]:
+    return {
+        "batch_id": str(summary.batch_id),
+        "total": summary.total,
+        "imported": summary.imported,
+        "duplicates": summary.duplicates,
+        "quarantined": summary.quarantined,
+    }
 
 
 @router.post("/resumes", status_code=201)
@@ -192,13 +207,34 @@ async def import_upload(
             detail={"reason": exc.reason, "detail": exc.detail},
         ) from exc
     await db.commit()
-    return {
-        "batch_id": str(summary.batch_id),
-        "total": summary.total,
-        "imported": summary.imported,
-        "duplicates": summary.duplicates,
-        "quarantined": summary.quarantined,
-    }
+    return _import_summary(summary)
+
+
+@router.post("/contacts/intake")
+async def intake_contacts(request: Request, db: Db, body: ContactIntakeBody) -> dict[str, Any]:
+    """Manual and paste-grid rows use the exact same importer as file uploads."""
+    user_id = await db.scalar(select(UserAccount.id).limit(1))
+    if user_id is None:
+        raise HTTPException(status_code=400, detail="no user — run scripts/seed_dev.py first")
+    try:
+        summary = await import_service.run_rows_import(
+            db,
+            user_id=user_id,
+            rows=body.rows,
+            source_type=body.source,
+            source_reference=f"{body.source}:ui",
+            clock=request.app.state.clock,
+            fernet=_fernet(request),
+            pepper=get_pepper(env=request.app.state.settings.env),
+            max_rows=request.app.state.settings.max_import_rows,
+        )
+    except UploadRejected as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=400, detail={"reason": exc.reason, "detail": exc.detail}
+        ) from exc
+    await db.commit()
+    return _import_summary(summary)
 
 
 @router.get("/drafts")
