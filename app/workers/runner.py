@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.clock import Clock, SystemClock
 from app.db.models import DeadLetterItem, Job, WorkerHeartbeat
-from app.services.send_orchestrator import RateLimitExceeded
+from app.services.send_orchestrator import LeaseLostError, RateLimitExceeded
 
 LEASE_SECONDS = 60
 
@@ -31,6 +31,36 @@ Handler = Callable[[AsyncSession, Job], Awaitable[None]]
 
 class PermanentJobError(RuntimeError):
     pass
+
+
+class LeaseGuard:
+    """Cooperative guard checked immediately before external side effects."""
+
+    def __init__(self) -> None:
+        self.lost = False
+
+    async def assert_held(self) -> None:
+        if self.lost:
+            raise LeaseLostError("job lease lost")
+
+
+async def _renew_loop(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    job_id: uuid.UUID,
+    worker_id: str,
+    clock: Clock,
+    guard: LeaseGuard,
+) -> None:
+    while True:
+        await asyncio.sleep(LEASE_SECONDS / 3)
+        async with session_factory() as renewal_session:
+            job = await renewal_session.get(Job, job_id)
+            if job is None or not await renew_lease(
+                renewal_session, job, worker_id=worker_id, clock=clock
+            ):
+                guard.lost = True
+                return
 
 
 def backoff(attempts: int) -> timedelta:
@@ -98,27 +128,51 @@ async def run_once(
         job = await claim_next(session, queue, worker_id, clock)
         if job is None:
             return False
-        try:
-            await handler(session, job)
-        except PermanentJobError as exc:
-            await _dead_letter(session, job, str(exc), clock)
-        except RateLimitExceeded as exc:
-            job.status = "queued"
-            job.visible_at = (
-                (clock.now() + exc.retry_after) if exc.retry_after else next_window(clock.now())
+        guard = LeaseGuard()
+        session.info["lease_guard"] = guard
+        renewal_task = asyncio.create_task(
+            _renew_loop(
+                session_factory,
+                job_id=job.id,
+                worker_id=worker_id,
+                clock=clock,
+                guard=guard,
             )
-            job.last_error_code = "rate_limited"
-        except Exception as exc:  # transient: backoff retry, then DLQ
-            job.last_error_code = type(exc).__name__
-            if job.attempts >= job.max_attempts:
-                await _dead_letter(session, job, f"exhausted:{type(exc).__name__}", clock)
-            else:
+        )
+        try:
+            try:
+                await handler(session, job)
+            except LeaseLostError:
+                await session.rollback()
+                return True
+            except PermanentJobError as exc:
+                await _dead_letter(session, job, str(exc), clock)
+            except RateLimitExceeded as exc:
                 job.status = "queued"
-                job.visible_at = clock.now() + backoff(job.attempts)
-        else:
-            job.status = "done"
-        await session.commit()
-        return True
+                job.visible_at = (
+                    (clock.now() + exc.retry_after) if exc.retry_after else next_window(clock.now())
+                )
+                job.last_error_code = "rate_limited"
+            except Exception as exc:  # transient: backoff retry, then DLQ
+                job.last_error_code = type(exc).__name__
+                if job.attempts >= job.max_attempts:
+                    await _dead_letter(session, job, f"exhausted:{type(exc).__name__}", clock)
+                else:
+                    job.status = "queued"
+                    job.visible_at = clock.now() + backoff(job.attempts)
+            else:
+                if guard.lost:
+                    await session.rollback()
+                    return True
+                job.status = "done"
+            await session.commit()
+            return True
+        finally:
+            renewal_task.cancel()
+            try:
+                await renewal_task
+            except asyncio.CancelledError:
+                pass
 
 
 async def renew_lease(session: AsyncSession, job: Job, *, worker_id: str, clock: Clock) -> bool:
@@ -128,13 +182,23 @@ async def renew_lease(session: AsyncSession, job: Job, *, worker_id: str, clock:
     stop making side effects immediately.
     """
     now = clock.now()
-    if job.status != "leased" or job.lease_owner != worker_id:
-        return False
-    if job.lease_expires_at is not None and job.lease_expires_at <= now:
-        return False
-    job.lease_expires_at = now + timedelta(seconds=LEASE_SECONDS)
+    renewed_until = now + timedelta(seconds=LEASE_SECONDS)
+    result = await session.execute(
+        update(Job)
+        .where(
+            Job.id == job.id,
+            Job.status == "leased",
+            Job.lease_owner == worker_id,
+            Job.lease_expires_at.is_not(None),
+            Job.lease_expires_at > now,
+        )
+        .values(lease_expires_at=renewed_until)
+    )
+    renewed = bool(cast("CursorResult[Any]", result).rowcount or 0)
+    if renewed:
+        job.lease_expires_at = renewed_until
     await session.commit()
-    return True
+    return renewed
 
 
 async def reclaim_expired_leases(session: AsyncSession, *, clock: Clock) -> int:

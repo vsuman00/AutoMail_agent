@@ -38,6 +38,7 @@ async def handle_send(
     provider = provider or FakeProvider()
     fernet = get_fernet(env=settings.env)
     allowlist = frozenset(settings.staging_allowlist) if settings.env == "staging" else None
+    lease_check = getattr(session.info.get("lease_guard"), "assert_held", None)
     try:
         await send_orchestrator.execute_send(
             session,
@@ -46,6 +47,7 @@ async def handle_send(
             fernet=fernet,
             clock=SystemClock(),
             recipient_allowlist=allowlist,
+            lease_check=lease_check,
         )
     except (send_orchestrator.GateError, send_orchestrator.UnknownOutcomeError) as exc:
         raise PermanentJobError(str(exc)) from exc
@@ -336,6 +338,7 @@ async def handle_followup(
 ) -> None:
     if not settings.sending_enabled:
         raise PermanentJobError(SEND_DISABLED)
+    lease_check = getattr(session.info.get("lease_guard"), "assert_held", None)
     try:
         await send_orchestrator.execute_followup_send(
             session,
@@ -346,6 +349,7 @@ async def handle_followup(
             recipient_allowlist=(
                 frozenset(settings.staging_allowlist) if settings.env == "staging" else None
             ),  # D23: staging follow-ups respect the allowlist too
+            lease_check=lease_check,
         )
     except (send_orchestrator.GateError, send_orchestrator.UnknownOutcomeError) as exc:
         raise PermanentJobError(str(exc)) from exc

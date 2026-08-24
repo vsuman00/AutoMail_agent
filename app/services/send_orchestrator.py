@@ -11,6 +11,7 @@ the outcome is unknown; we NEVER blind-resubmit.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
 from cryptography.fernet import Fernet
@@ -52,6 +53,10 @@ class GateError(RuntimeError):
 
 class UnknownOutcomeError(RuntimeError):
     """ADR-007: crash after gate — requires reconciliation, never blind retry."""
+
+
+class LeaseLostError(RuntimeError):
+    """The worker lost its job lease before an external provider side effect."""
 
 
 class RateLimitExceeded(RuntimeError):
@@ -98,6 +103,7 @@ async def execute_send(
     fernet: Fernet,
     clock: Clock,
     recipient_allowlist: frozenset[str] | None = None,
+    lease_check: Callable[[], Awaitable[None]] | None = None,
 ) -> SendAttempt:
     """`recipient_allowlist` is set in staging (D23): recipients outside it are
     hard-blocked at the gate. None in prod (jurisdiction policy governs there)."""
@@ -235,6 +241,15 @@ async def execute_send(
         )
     )
     await session.commit()  # gate committed — provider call happens outside the tx
+
+    if lease_check is not None:
+        try:
+            await lease_check()
+        except LeaseLostError:
+            outreach.state = OutreachState.SCHEDULED
+            await session.delete(attempt)
+            await session.commit()
+            raise
 
     try:
         result = await provider.submit(
@@ -374,6 +389,7 @@ async def execute_followup_send(
     fernet: Fernet,
     clock: Clock,
     recipient_allowlist: frozenset[str] | None = None,
+    lease_check: Callable[[], Awaitable[None]] | None = None,
 ) -> SendAttempt:
     """Follow-up gate (ARCH §11.3). Follow-ups are pre-authorized by the campaign's
     follow-up policy (linted template + delay + max count) — there is NO per-draft
@@ -553,6 +569,18 @@ async def execute_followup_send(
         )
     )
     await session.commit()  # gate committed — provider call happens outside the tx
+
+    if lease_check is not None:
+        try:
+            await lease_check()
+        except LeaseLostError:
+            outreach.state = OutreachState.PROVIDER_ACCEPTED
+            followup.state = FollowupState.DUE
+            followup.claimed_by = None
+            followup.lease_expires_at = None
+            await session.delete(attempt)
+            await session.commit()
+            raise
 
     try:
         result = await provider.submit(

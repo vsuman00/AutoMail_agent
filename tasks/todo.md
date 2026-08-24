@@ -176,6 +176,8 @@ provider-outcome-unknown state with one idempotent reconciliation job.
 
 ### T07: Add atomic lease renewal and lost-lease cancellation
 
+Status: complete in the current implementation slice; atomic renewal, stale-worker and cooperative run-loop tests pass.
+
 **Description:** Renew leases with an ownership-checked atomic update and integrate a
 renewal loop into long-running handlers.
 
