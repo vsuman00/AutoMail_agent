@@ -63,35 +63,58 @@ class GoogleApiTransport:
     def list_history(self, start_history_id: str) -> dict[str, Any]:
         from googleapiclient.errors import HttpError
 
+        messages: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        page_token: str | None = None
+        latest_history_id = str(start_history_id)
         try:
-            resp = (
-                self._svc.users()
-                .history()
-                .list(
-                    userId="me",
-                    startHistoryId=start_history_id,
-                    historyTypes=["messageAdded"],
-                    labelId="INBOX",
-                )
-                .execute()
-            )
+            while True:
+                params: dict[str, Any] = {
+                    "userId": "me",
+                    "startHistoryId": start_history_id,
+                    "historyTypes": ["messageAdded"],
+                    "labelId": "INBOX",
+                }
+                if page_token:
+                    params["pageToken"] = page_token
+                resp = self._svc.users().history().list(**params).execute()
+                latest_history_id = str(resp.get("historyId", latest_history_id))
+                for record in resp.get("history", []):
+                    for message in record.get("messages", []):
+                        message_id = str(message.get("id", ""))
+                        if message_id and message_id not in seen:
+                            seen.add(message_id)
+                            messages.append(message)
+                page_token = resp.get("nextPageToken")
+                if not page_token:
+                    break
         except HttpError as exc:
             if exc.status_code == 404:
                 raise CursorExpiredError(str(start_history_id)) from exc
             raise
-        messages = []
-        for record in resp.get("history", []):
-            messages.extend(record.get("messages", []))
-        return {"messages": messages, "historyId": str(resp.get("historyId", start_history_id))}
+        return {"messages": messages, "historyId": latest_history_id}
 
     def list_messages_since(self, after_epoch: int) -> tuple[list[str], str]:
-        resp = (
-            self._svc.users()
-            .messages()
-            .list(userId="me", q=f"in:inbox after:{after_epoch}", maxResults=100)
-            .execute()
-        )
-        ids = [m["id"] for m in resp.get("messages", [])]
+        ids: list[str] = []
+        seen: set[str] = set()
+        page_token: str | None = None
+        while True:
+            params: dict[str, Any] = {
+                "userId": "me",
+                "q": f"in:inbox after:{after_epoch}",
+                "maxResults": 100,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            resp = self._svc.users().messages().list(**params).execute()
+            for message in resp.get("messages", []):
+                message_id = str(message.get("id", ""))
+                if message_id and message_id not in seen:
+                    seen.add(message_id)
+                    ids.append(message_id)
+            page_token = resp.get("nextPageToken")
+            if not page_token:
+                break
         return ids, self.get_profile_history_id()
 
     def get_message(self, message_id: str, *, full: bool) -> dict[str, Any]:

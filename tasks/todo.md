@@ -126,6 +126,8 @@ OAuth state cookies in TLS environments.
 
 ### T05: Process all Gmail pages before cursor advancement
 
+Status: complete in the current implementation slice; paginated history/fallback transport tests and inbound regression tests pass.
+
 **Description:** Add `nextPageToken` iteration, durable deduplication and final cursor
 commit semantics to Gmail history and fallback message listing.
 
