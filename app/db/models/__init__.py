@@ -1,6 +1,12 @@
 """ORM models. Importing this package registers every model on Base.metadata."""
 
-from app.db.models.campaign import Campaign, CampaignContact, CampaignMembershipSnapshot
+from app.db.models.campaign import (
+    Campaign,
+    CampaignBatch,
+    CampaignBatchContact,
+    CampaignContact,
+    CampaignMembershipSnapshot,
+)
 from app.db.models.contact import (
     Company,
     Contact,
@@ -17,6 +23,7 @@ from app.db.models.messaging import (
     MessageTemplate,
     TemplateVersion,
 )
+from app.db.models.operations import Operation, RecurringJob, WorkerHeartbeat
 from app.db.models.outreach import DeliveryEvent, FollowupSchedule, Outreach, SendAttempt
 from app.db.models.provider import (
     ConversationThread,
@@ -44,6 +51,16 @@ from app.db.models.sync import (
     SyncConflict,
     SyncCursor,
 )
+from app.db.models.tenancy import (
+    Organization,
+    Permission,
+    Principal,
+    Role,
+    RolePermission,
+    ServiceCredential,
+    Workspace,
+    WorkspaceMembership,
+)
 from app.db.models.user import UserAccount
 
 __all__ = [
@@ -51,6 +68,8 @@ __all__ = [
     "Approval",
     "AuditEvent",
     "Campaign",
+    "CampaignBatch",
+    "CampaignBatchContact",
     "CampaignContact",
     "CampaignMembershipSnapshot",
     "CandidateClaim",
@@ -72,17 +91,25 @@ __all__ = [
     "JurisdictionPolicy",
     "MessageDraft",
     "MessageTemplate",
+    "Operation",
+    "Organization",
     "OutboxEvent",
     "Outreach",
+    "Permission",
     "PolicyDecision",
+    "Principal",
     "ProviderConnection",
     "RateLimitBucket",
     "RecoveryRun",
+    "RecurringJob",
     "ResumeAsset",
     "ResumeVersion",
+    "Role",
+    "RolePermission",
     "SafetyControl",
     "SendAttempt",
     "SendingIdentity",
+    "ServiceCredential",
     "SpreadsheetConnection",
     "SpreadsheetDocument",
     "SpreadsheetRowMapping",
@@ -92,4 +119,7 @@ __all__ = [
     "SyncCursor",
     "TemplateVersion",
     "UserAccount",
+    "WorkerHeartbeat",
+    "Workspace",
+    "WorkspaceMembership",
 ]

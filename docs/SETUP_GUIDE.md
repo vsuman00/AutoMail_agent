@@ -1,7 +1,13 @@
-# Setup Guide — owner manual steps (Phase 0)
+# Setup Guide — current community/local baseline
 
-Everything here is **free**. The automated parts are done by `scripts/bootstrap.sh`;
-this guide covers the accounts and keys only you can create.
+> **Scope:** This guide describes the current pre-1.0 local development/personal
+> profile. It is not an enterprise production deployment guide. `make dev`, inline
+> jobs, one API token, macOS Keychain, local blob storage and the development Compose
+> database do not satisfy the target in [OPERATIONS.md](OPERATIONS.md). Capability
+> status is tracked in [ENTERPRISE_READINESS.md](ENTERPRISE_READINESS.md).
+
+The local profile can be run with free components. `scripts/bootstrap.sh` performs the
+automated setup; this guide covers accounts and keys only the operator can create.
 
 ## 1. Google Cloud project (Gmail + Sheets APIs)
 
@@ -37,8 +43,9 @@ this guide covers the accounts and keys only you can create.
 
 ## 3. Fill the two blocking decisions (DECISIONS.md)
 
-- **O1 jurisdiction allowlist:** which countries your recruiters are in — edit
-  `docs/DECISIONS.md` and (Phase 1) seed `jurisdiction_policy`. Empty = nothing sends.
+- **O1 jurisdiction allowlist:** which countries your recruiters are in — record the
+  owner decision in `docs/DECISIONS.md` and configure the current policy seed/path.
+  Empty = nothing sends.
 - **O2 sender postal address:** a real postal address for the CAN-SPAM footer.
   The send gate hard-blocks without it.
 
@@ -52,6 +59,21 @@ make test        # full suite
 make lint typecheck
 make db-down     # stop Postgres (data persists in the docker volume)
 ```
+
+Runtime correctness (Phase 3) is now partially in place: the worker writes
+liveness/readiness heartbeats, reclaims leases left by crashed workers, shuts down
+gracefully on SIGINT/SIGTERM, and bootstraps durable recurring beats. The beats
+(`inbound_poll`, `provider_reconcile`, `sheet_sync`, `retention_sweep`) are seeded
+**paused** — activating reply/follow-up automation is an explicit operator decision:
+
+```bash
+.venv/bin/python -m app.workers.recurring --enable inbound_poll,provider_reconcile
+```
+
+Do not rely on unattended follow-up/reply automation until you have enabled the
+relevant beats AND the remaining runtime gates (alert surface, production rehearsal)
+in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) pass. Development inline execution
+is not a production mode.
 
 Operator surfaces: `/ui/ops` (funnel, queue/sync lag, deliverability, LLM cost,
 alerts, restore checklist, retention report), `/api/metrics`, `/api/alerts`,

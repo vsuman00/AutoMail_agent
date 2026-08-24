@@ -1,7 +1,7 @@
 # ADR-002: Platform database is the operational source of truth
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §18; DECISIONS D16/D17
+- **Status:** Accepted/implemented — baseline; Sheets operations remain `PARTIAL`
+- **Defines:** database operational authority and DECISIONS D16/D17
 
 ## Context
 

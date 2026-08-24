@@ -18,6 +18,10 @@ class Outreach(Base):
     campaign_contact_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("campaign_contact.id"), unique=True
     )
+    # Tenancy expand step (DATA_MODEL §12).
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     state: Mapped[str] = mapped_column(String(40), default="DRAFTING")
     rfc_message_id: Mapped[str] = mapped_column(String(200), unique=True)
     provider_message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)

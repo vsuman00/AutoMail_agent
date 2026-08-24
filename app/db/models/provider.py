@@ -31,6 +31,10 @@ class ProviderConnection(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"), index=True)
+    # Tenancy expand step (DATA_MODEL §12).
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     provider: Mapped[str] = mapped_column(String(30))  # gmail | google_sheets
     scopes: Mapped[list[Any]] = mapped_column(JSONB, default=list)
     refresh_token_ref: Mapped[str] = mapped_column(String(200))  # keychain item name

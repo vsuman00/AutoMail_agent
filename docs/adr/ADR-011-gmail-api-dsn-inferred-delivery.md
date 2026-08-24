@@ -1,7 +1,8 @@
 # ADR-011: Gmail API with DSN parsing, inferred delivery, and polling inbound
 
-- **Status:** Accepted (2026-08-14) — refines ADR-008; implements DECISIONS D5/D6/D7
-- **Implements:** ARCHITECTURE §14–§15
+- **Status:** Accepted/implemented — partial baseline
+- **Refines:** ADR-008; constrains DECISIONS D5/D6/D7
+- **Current evidence:** `PARTIAL` in ENTERPRISE_READINESS.md
 
 ## Context
 
@@ -37,4 +38,4 @@ surface).
 
 Transactional provider (SES/SendGrid): rich events but no mailbox threading,
 inbound, or free personal identity — rejected for this product. Pub/Sub push:
-deferred option, documented in Phase 7+.
+deferred option requiring a separate approved security/operations decision.

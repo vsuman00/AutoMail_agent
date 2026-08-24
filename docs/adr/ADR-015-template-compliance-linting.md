@@ -1,7 +1,7 @@
 # ADR-015: Template compliance linting
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §16; DATA_MODEL `template_version`; fixes finding P0-6
+- **Status:** Accepted/implemented — baseline; not a legal-compliance claim
+- **Defines:** deterministic template linting and `template_version` constraints
 
 ## Context
 

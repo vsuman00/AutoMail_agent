@@ -21,6 +21,7 @@ data/
 # Local IDE & agent tooling state
 .vscode/
 .kilo/plans/
+graphify-out/
 
 # Web dependencies & build
 web/node_modules/

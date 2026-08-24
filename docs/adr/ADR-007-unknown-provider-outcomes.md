@@ -1,7 +1,7 @@
 # ADR-007: Unknown provider outcomes reconcile, never blind-retry
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §12, §14, §19
+- **Status:** Accepted/implemented — invariant; runtime reconciliation is `PARTIAL`
+- **Defines:** unknown provider outcomes reconcile and never blind-retry
 
 ## Context
 

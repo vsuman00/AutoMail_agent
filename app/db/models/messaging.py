@@ -54,6 +54,10 @@ class MessageDraft(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     outreach_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("outreach.id"), index=True)
+    # Tenancy expand step (DATA_MODEL §12).
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     stage: Mapped[str] = mapped_column(String(20), default="initial")
     subject_enc: Mapped[str] = mapped_column(Text)
     body_enc: Mapped[str] = mapped_column(Text)
@@ -90,4 +94,8 @@ class Approval(Base):
     decided_by: Mapped[str] = mapped_column(String(100))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Tenancy expand step (DATA_MODEL §12).
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -2,13 +2,14 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
 from app.db.models import (
     Campaign,
+    CampaignBatch,
     CampaignContact,
     CampaignMembershipSnapshot,
     Contact,
@@ -27,6 +28,99 @@ from app.domain.states import CampaignState, OutreachState
 
 class CampaignError(RuntimeError):
     pass
+
+
+BATCH_ATTACHMENT_MODES = ("none", "attachment", "allowlisted_link")
+
+
+async def create_batch(
+    session: AsyncSession,
+    *,
+    campaign: Campaign,
+    contact_ids: list[uuid.UUID],
+    actor: str,
+    attachment_mode: str = "none",
+    resume_version_id: uuid.UUID | None = None,
+    daily_cap: int | None = None,
+    selection_note: str = "",
+) -> CampaignBatch:
+    """Create an explicit, sealed recipient batch (DATA_MODEL §3/§10.6).
+
+    Invariants (Gate 3):
+    - every selected contact must already be a member of the campaign —
+      selection is never implicit and never expands to all contacts;
+    - duplicates in ``contact_ids`` collapse to one membership row;
+    - batch membership rows equal exactly the selected set.
+    """
+    from app.db.models import CampaignBatchContact
+
+    if not contact_ids:
+        raise CampaignError("batch requires an explicit non-empty contact selection")
+    if attachment_mode not in BATCH_ATTACHMENT_MODES:
+        raise CampaignError(f"attachment_mode must be one of {BATCH_ATTACHMENT_MODES}")
+    if attachment_mode == "attachment" and resume_version_id is None:
+        raise CampaignError("attachment mode requires a reviewed resume_version_id")
+
+    members = {
+        row[0]
+        for row in await session.execute(
+            select(CampaignContact.contact_id).where(CampaignContact.campaign_id == campaign.id)
+        )
+    }
+    unknown = set(contact_ids) - members
+    if unknown:
+        raise CampaignError(
+            f"{len(unknown)} selected contact(s) are not campaign members; "
+            "add them to the campaign explicitly instead"
+        )
+
+    batch_no = (
+        await session.scalar(
+            select(func.max(CampaignBatch.batch_no)).where(CampaignBatch.campaign_id == campaign.id)
+        )
+        or 0
+    ) + 1
+
+    batch = CampaignBatch(
+        workspace_id=campaign.workspace_id,
+        campaign_id=campaign.id,
+        batch_no=batch_no,
+        state="sealed",
+        attachment_mode=attachment_mode,
+        resume_version_id=resume_version_id,
+        daily_cap=daily_cap,
+        policy_snapshot={"selected_count": len(set(contact_ids))},
+        selection_note=selection_note[:500],
+        created_by=actor[:100],
+    )
+    session.add(batch)
+    await session.flush()
+
+    for cid in sorted(set(contact_ids)):
+        cc_id = await session.scalar(
+            select(CampaignContact.id).where(
+                CampaignContact.campaign_id == campaign.id,
+                CampaignContact.contact_id == cid,
+            )
+        )
+        session.add(
+            CampaignBatchContact(batch_id=batch.id, contact_id=cid, campaign_contact_id=cc_id)
+        )
+
+    await audit.record(
+        session,
+        actor=actor,
+        action="campaign.batch_created",
+        entity_type="campaign_batch",
+        entity_id=batch.id,
+        detail={
+            "campaign_id": str(campaign.id),
+            "batch_no": batch_no,
+            "selected": len(set(contact_ids)),
+            "attachment_mode": attachment_mode,
+        },
+    )
+    return batch
 
 
 async def create_campaign(

@@ -1,7 +1,7 @@
 # ADR-003: Agents propose; deterministic services execute
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §8–§9
+- **Status:** Accepted/implemented — invariant; target expanded by ADR-018/021
+- **Defines:** agents propose; deterministic application services execute
 
 ## Context
 

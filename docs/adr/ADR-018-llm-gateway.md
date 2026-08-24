@@ -1,7 +1,7 @@
 # ADR-018: LLM gateway — free-tier default, hard budget breaker
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** DECISIONS D8/O6; ARCHITECTURE §9, §22
+- **Status:** Accepted/implemented — baseline; amended by ADR-021
+- **Implements:** model access seam; AGENT_SAFETY.md §7
 
 ## Context
 
@@ -21,11 +21,17 @@ All model access goes through an `LLMGateway` interface:
   and switches drafting to deterministic templates — it never blocks sends of
   already-approved drafts.
 - **Validation:** structured output validated by Pydantic; one repair retry on
-  schema failure, then deterministic fallback.
+  schema failure, then deterministic fallback. Schema validity is not factual
+  grounding; ADR-021 provides the strict compiler and sentence ledger.
 - **Privacy posture:** minimum-necessary payloads; no credentials; no unrelated
   inbox content; provider configured for no-training/minimal retention; prompts
   and outputs versioned (`prompt_version` in every `agent_run`).
-- **Kill switch:** `AUTOMAIL_LLM=off` disables all calls; CI runs this way.
+- **Governance target:** an approved model registry binds provider/model version,
+  data/region/retention policy, allowed agent use cases, budgets, evaluation bundle,
+  schema/prompt/compiler/policy versions and effective/retirement dates. A model swap
+  is a controlled release, not an unreviewed configuration change.
+- **Kill switch:** `AUTOMAIL_LLM=off` disables all calls; deterministic behavior and CI
+  remain available.
 
 ## Consequences
 

@@ -1,7 +1,7 @@
 # ADR-006: At-least-once workers with idempotent handlers
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §13, §19; DATA_MODEL `job`
+- **Status:** Accepted/implemented — partial runtime baseline
+- **Defines:** current PostgreSQL job baseline and target runtime invariants
 
 ## Context
 
@@ -22,7 +22,9 @@ whose replay re-enters policy checks.
 ## Consequences
 
 - Duplicate delivery is a normal, tested case (acceptance criterion 1).
-- Exactly-once *effects* are achieved via unique constraints, not hope.
+- Database-side effects are idempotent through unique constraints and state checks.
+  External delivery is not claimed exactly once; stable identifiers and ADR-007
+  reconciliation handle uncertain provider boundaries.
 - Retry classes are explicit: transient infra yes; policy/unsubscribe/unknown
   provider outcome no (ADR-007).
 

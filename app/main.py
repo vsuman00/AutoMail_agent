@@ -11,6 +11,7 @@ from app.api.routes import (
     api_v1,
     api_v1_campaigns,
     api_v1_controls,
+    api_v1_operations,
     api_v1_ops,
     api_v1_settings,
     api_v1_sync,
@@ -60,6 +61,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api_v1_controls.router, prefix="/api/v1")
     app.include_router(api_v1_ops.router, prefix="/api/v1")
     app.include_router(api_v1_settings.router, prefix="/api/v1")
+    # Durable operation resources (Phase 3): workspace-scoped async work.
+    app.include_router(api_v1_operations.router, prefix="/api/v1")
 
     @app.middleware("http")
     async def token_auth(

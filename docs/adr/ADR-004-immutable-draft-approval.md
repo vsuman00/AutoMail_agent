@@ -1,7 +1,7 @@
 # ADR-004: Immutable drafts with hash-bound, expiring approval
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §11–§12; DATA_MODEL `message_draft`, `approval`
+- **Status:** Accepted/implemented — initial-approval baseline; amended by ADR-021
+- **Defines:** content-hash approval; target immutable revisions bind the full envelope
 
 ## Context
 
@@ -17,6 +17,10 @@ An `approval` row binds that hash and carries `expires_at` (default 14 days).
 The send-gate transaction recomputes the hash and checks expiry; mismatch or
 expiry ⇒ no send, draft returns to `DRAFTING`. One approved draft per
 (outreach, stage) via partial unique index.
+
+**Current limitation:** the baseline updates operational QA fields on `message_draft`;
+full immutable edit/revision semantics and expanded envelope/evidence/resume binding are
+ADR-021/DATA_MODEL target work.
 
 ## Consequences
 

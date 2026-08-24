@@ -2,93 +2,147 @@
 
 # ✉️ AutoMail
 
-**An intelligent, policy-controlled cold outreach and recruiter communication engine.**  
-_AI drafts personalized, tailored emails grounded in your verified experience — with deterministic safety gates, anti-hallucination checks, and human-in-the-loop review._
+**Policy-controlled recruiter outreach for self-hosted, evidence-grounded workflows.**
+
+AI proposes; deterministic services and human reviewers control what may be sent.
 
 [![Python](https://img.shields.io/badge/Python-3.12+-blue.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Next.js](https://img.shields.io/badge/Next.js-16.3+-black.svg?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16+-black.svg?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Ruff](https://img.shields.io/badge/Linter-Ruff-orange.svg?style=flat-square)](https://github.com/astral-sh/ruff)
-[![Mypy](https://img.shields.io/badge/Type%20Check-Mypy%20Strict-blue.svg?style=flat-square)](https://mypy-lang.org/)
-[![Tests](https://img.shields.io/badge/Tests-147%20Passing-brightgreen.svg?style=flat-square)]()
 
-[Features](#-key-features) • [Workflow](#-end-to-end-workflow) • [Quickstart](#-quickstart) • [Resume & Links](#-resume--link-whitelisting) • [Architecture](#-architecture) • [Contributing](#-contributing--community)
+[Status](docs/ENTERPRISE_READINESS.md) · [Architecture](docs/ARCHITECTURE.md) ·
+[Agent Safety](docs/AGENT_SAFETY.md) · [Plan](docs/IMPLEMENTATION_PLAN.md) ·
+[Security](SECURITY.md)
 
 </div>
 
 ---
 
-## 🌟 Overview
+## Project status
 
-**AutoMail** is a privacy-first, single-user email outreach system tailored for high-conviction job searches and recruiter outreach.
+AutoMail is **pre-1.0**. The repository contains a substantial single-user/local
+baseline and a documented enterprise target. It is not yet an enterprise-supported,
+high-availability, multi-tenant or hosted SaaS product.
 
-Unlike generic mass-email tools or unconstrained AI spammers, AutoMail enforces a **strict transactional pre-send gate**:
+Important current limitations include:
 
-- **Zero Hallucination**: AI agents (Gemini / Ollama / OpenAI / Claude) compose messages strictly constrained to your **verified claim registry** and **allowlisted resume/portfolio URLs**.
-- **Human-in-the-Loop Review**: Every single draft is held for operator approval before entering the send queue.
-- **$0 Infrastructure Cost**: Operates on local PostgreSQL (Docker), your personal Gmail API connection, and optional free-tier LLMs (Gemini / Ollama) — zero external SaaS dependencies.
-- **Developer-Friendly Dev Mode**: In development mode, all background jobs execute inline automatically inside the request — **no separate terminal worker commands needed**.
+- strict sentence-complete grounding is a target, not a shipped guarantee;
+- controlled company research/evidence is not complete;
+- PDF attachment intent exists, but end-to-end provider attachment transport remains
+  incomplete;
+- recurring scheduler/inbound bootstrap and production operations need hardening;
+- campaign preparation currently has synchronous/all-contact paths that must be
+  replaced by explicit asynchronous batches;
+- enterprise OIDC/RBAC/workspace isolation/secrets/OTel are targets;
+- no root LICENSE has been selected, so the repository is not yet legally distributed
+  as open source.
 
----
+See [Enterprise Readiness](docs/ENTERPRISE_READINESS.md) for the authoritative
+implemented/partial/target/deferred/blocked matrix.
 
-## 🚀 Key Features
+## Product direction
 
-- **🛡️ Policy-Gated Send Orchestration**: Transactional check of approval hash, tamper detection, suppression list, daily sending rate limits, and safety halts before dispatch.
-- **📄 Resume PDF & Portfolio Allowlist**: Seamlessly link your Google Drive PDF resume, portfolio, GitHub, and LinkedIn directly in emails with automatic URL validation.
-- **🤖 Deterministic & Agentic Drafting**: Flexible dual drafting modes:
-  - _Deterministic_: Jinja2 template rendering using verified facts.
-  - _Agentic_: LLM-driven personalized layout with anti-hallucination verification.
-- **📊 Multi-Source Contact Ingestion**: Upload CSV/Excel contact sheets or establish bi-directional live synchronization with **Google Sheets** (with conflict quarantine).
-- **⚡ Dual Frontend Surfaces**:
-  - **Modern Next.js 16 UI** (`/web`): React 19, Tailwind CSS, Turbopack, and server actions.
-  - **Lightweight Jinja2 + HTMX UI**: Fast server-rendered alternative with zero JavaScript dependencies.
-- **🔐 Enterprise-Grade Privacy & Encryption**:
-  - Tokens and OAuth credentials stored in native **macOS Keychain**.
-  - PII (emails, addresses, phone numbers) encrypted in PostgreSQL using **Fernet (AES-128-CBC + HMAC-SHA256)**.
-- **🔄 Auto-Reconciliation & Recovery**: Automatic DSN bounce classification, follow-up scheduling, dead-letter queue (DLQ) replay, and encrypted backup/restore drills.
+AutoMail is designed as a **self-hosted-first** platform intended to become open source
+once the owner selects a root license. Its target has SaaS-ready ownership boundaries;
+hosted SaaS itself is deferred.
 
----
+The intended workflow is:
 
-## 🔄 End-to-End Workflow
-
-```mermaid
-flowchart LR
-    A["1. Connect (/settings)<br/>Gmail & Sheets OAuth"] --> B["2. Ingest (/import or /sync)<br/>Upload CSV or Sync Sheet"]
-    B --> C["3. Registry (/claims)<br/>Verify Claims & Resume Links"]
-    C --> D["4. Campaign (/campaigns)<br/>Create Campaign"]
-    D --> E["5. Lifecycle<br/>Validate ➔ Approve ➔ Start"]
-    E --> F["6. Human Review (/drafts)<br/>Approve or Edit Drafts"]
-    F --> G["7. Enqueue & Send<br/>Dispatch via Gmail"]
+```text
+manual / paste / CSV / XLSX / Google Sheets recruiter intake
+  -> validation, provenance, suppression and policy
+  -> company and target-role resolution
+  -> controlled public-source research and evidence
+  -> strict grounded message plan and sentence ledger
+  -> human review and immutable approval
+  -> idempotent transactional Gmail send
+  -> observable reply/bounce-aware follow-up cancellation
 ```
 
----
+The enforceable AI target is not “the model never hallucinates.” It is:
 
-## ⚡ Quickstart
+> Strict mode blocks unsupported factual propositions from approval and sending when
+> they are not compiled from active, scope-compatible evidence bound to the exact
+> recipient and draft.
+
+Sources and human-entered data can still be wrong; evidence remains reviewable.
+
+## Existing baseline capability summary
+
+Status terms below follow
+[Enterprise Readiness](docs/ENTERPRISE_READINESS.md); a baseline does not include its
+enterprise target guarantees.
+
+| Capability | Current status |
+|---|---|
+| FastAPI/PostgreSQL modular monolith and SQLAlchemy/Alembic schema | `IMPLEMENTED` baseline |
+| PostgreSQL lease/backoff/DLQ runner | `PARTIAL` — renewal/reclaim/heartbeats/recurring bootstrap remain |
+| Gmail/fake provider and Message-ID reconciliation seams | `PARTIAL` — attachment capability and production outcome rehearsal remain |
+| Content-hash approval for initial drafts | `IMPLEMENTED` initial baseline; revision/follow-up binding is incomplete |
+| Transactional pre-send, suppression, rate and safety checks | `IMPLEMENTED` baseline; workspace/evidence/attachment replay is target |
+| Candidate claim registry and deterministic QA | `IMPLEMENTED` baseline; complete proposition grounding is target |
+| CSV/XLSX intake | `IMPLEMENTED` baseline |
+| Google Sheets connector/sync/conflict model | `PARTIAL` — enterprise credentials and recurring operations remain |
+| Inbound/reply/DSN/follow-up state logic | `PARTIAL` — durable polling/bootstrap and full staged workflow remain |
+| Next.js and Jinja/HTMX operator surfaces | `PARTIAL` — canonical enterprise review workflow is target |
+| Local Fernet/keyring/backup utilities | `PARTIAL` local baseline; rotation/external secrets/blob-consistent DR is target |
+| Unit and PostgreSQL-skippable integration/failure/security/prompt suites | `PARTIAL` evidence — release CI profiles and unexpected-skip enforcement are target |
+
+Version-specific proof and limitations belong in the readiness matrix and release
+evidence, not in a static test-count badge.
+
+## Enterprise target
+
+The approved target adds:
+
+- organization/workspace/principal/membership ownership;
+- OIDC, capability RBAC, service accounts and PostgreSQL RLS defense in depth;
+- secrets-provider and per-workspace envelope-encryption/key-rotation contracts;
+- Recruiter Directory with manual, paste, file and Sheets intake;
+- restricted research fetcher, immutable source snapshots and evidence atoms;
+- strict Grounded Message Compiler and complete sentence ledger;
+- versioned API/jobs/provider capabilities and durable async operations;
+- separate web/worker/scheduler production roles and recurring-job repair;
+- OpenTelemetry, SLO signals, runbooks, tested backups/restores/upgrades;
+- reproducible release CI, SBOM, scanning, signing/provenance and OSS governance.
+
+Read [Architecture](docs/ARCHITECTURE.md), [Agent Safety](docs/AGENT_SAFETY.md),
+[Threat Model](docs/THREAT_MODEL.md), and [Operations](docs/OPERATIONS.md).
+
+## Development quickstart
 
 ### Prerequisites
 
-- **Python 3.12+**
-- **Node.js 18+** & `npm`
-- **Docker** & Docker Compose (for PostgreSQL)
-- macOS (recommended for Keychain integration) or Linux
+- Python 3.12+
+- Node.js/npm compatible with `web/package-lock.json`
+- Docker and Docker Compose for PostgreSQL
+- macOS or Linux development environment
 
----
-
-### 1. Clone & Bootstrap
+### Bootstrap
 
 ```bash
-# Clone the repository
 git clone https://github.com/your-username/automail.git
 cd automail
-
-# Run one-time bootstrap (virtualenv, dependencies, Docker DB, Keychain keys, migrations)
 make bootstrap
 ```
 
-### 2. Reset Database with Your Details
+### Run development surfaces
 
-Wipe dummy test data and configure your personal sending identity and resume URL:
+```bash
+# Terminal 1 — database + FastAPI development server
+make dev
+
+# Terminal 2 — Next.js operator UI
+make web
+```
+
+Open `http://localhost:3000`.
+
+Development uses fake send/Sheets providers by default. Do not configure real recipient
+sending in development.
+
+### Optional local profile data
 
 ```bash
 .venv/bin/python scripts/clean_data.py \
@@ -96,113 +150,74 @@ Wipe dummy test data and configure your personal sending identity and resume URL
   --name "Your Full Name" \
   --address "City, Country" \
   --headline "Software Engineer | Backend & AI" \
-  --links "https://drive.google.com/file/d/YOUR_RESUME_ID/view,https://linkedin.com/in/yourprofile"
+  --links "https://example.com/your-reviewed-resume"
 ```
 
-### 3. Start Application
+An allowlisted link is the truthful current path until PDF attachment transport passes
+its end-to-end gate.
 
-Open two terminal tabs:
-
-```bash
-# Terminal 1: Backend API (FastAPI)
-make dev
-
-# Terminal 2: Modern Web UI (Next.js)
-make web
-```
-
-Open **[http://localhost:3000](http://localhost:3000)** in your browser!
-
----
-
-## 📄 Resume & Link Whitelisting
-
-When reaching out to hiring managers and recruiters, linking your resume via cloud storage (e.g. Google Drive, Notion, GitHub) is the highest-deliverability approach.
-
-AutoMail provides first-class URL validation:
-
-1. Open the UI at **[`/claims`](http://localhost:3000/claims)**.
-2. Under **"Allowed Resume & Profile Links"**, paste your Google Drive Resume PDF view link, portfolio, and LinkedIn.
-3. Click **"Save Allowed Links"**.
-4. The AI drafting and QA engine will allow these links to be embedded into outreach templates while blocking unverified external URLs.
-
----
-
-## 📁 Repository Layout
+## Repository layout
 
 ```text
-automail/
-├── app/
-│   ├── agents/          # AI drafting agent, LLM gateway & QA rule engine
-│   ├── api/             # FastAPI endpoints (REST /api/v1 + Jinja2 UI)
-│   ├── core/            # Configuration, cryptography, OAuth & security
-│   ├── db/              # SQLAlchemy async models, session & Alembic migrations
-│   ├── domain/          # State machines, compliance policies & template linter
-│   ├── observability/   # Metrics, system health alerts & audit logging
-│   ├── providers/       # Transport adapters (Gmail API, Fake dev provider, MIME)
-│   ├── services/        # Orchestrators (campaigns, drafts, sends, sync, recovery)
-│   ├── sync/            # Google Sheets 2-way sync engine
-│   └── workers/         # Runner, queue handlers & dev inline executor
-├── web/                 # Next.js 16 + Tailwind CSS control plane
-├── docs/                # Architecture records (ADRs), data models & setup guides
-├── scripts/             # Backup, clean_data, seeds & restore drills
-└── tests/               # Unit, integration, security & regression test suites
+app/                  FastAPI/domain/services/agents/providers/workers/database
+web/                  primary Next.js operator UI
+docs/                 architecture, safety, data model, operations, plan and ADRs
+alembic/               PostgreSQL schema migrations
+scripts/               bootstrap, seed, backup, restore and maintenance utilities
+tests/                 unit/integration/failure/security/agent regression tests
+graphify-out/          generated local architecture graph artifacts (when present)
 ```
 
----
-
-## 🛡️ Security & Compliance Invariants
-
-- **The Send Invariant**: No email can ever be dispatched unless:
-  1. The contact is verified as eligible and not on the suppression list.
-  2. The draft content hash matches its approved state exactly (anti-tampering).
-  3. All referenced claims and URLs are verified in the claim registry.
-  4. Sending identity has available rate limit tokens and no active safety halts.
-  5. The email contains a compliant CAN-SPAM physical address and opt-out footer.
-- **Encrypted Local Storage**: Sensitive data in the database is encrypted at rest using Fernet encryption derived from a master key in macOS Keychain.
-- **Safety Tripwires**: Live Gmail auth errors automatically trigger a safety halt on the affected identity.
-
----
-
-## 🛠️ Development & Quality Commands
+## Quality commands
 
 ```bash
-# Run test suite
 make test
-
-# Code formatting and autofix
-make fmt
-
-# Static analysis and lint check
 make lint
-
-# Strict typechecking with mypy
 make typecheck
-
-# Encrypted backup creation
 make backup
-
-# Test recovery and restore drill
 make restore-drill
 ```
 
----
+The enterprise plan adds mandatory frontend build/test, migration compatibility,
+security/agent release profiles and supply-chain evidence. A local green test count is
+not by itself production proof.
 
-## 🤝 Contributing & Community
+## Safety rules for development
 
-We welcome contributions, bug reports, and suggestions from developers, career advisors, and AI practitioners!
+- Use synthetic contacts and fake providers.
+- Staging real-provider tests use only explicitly allowlisted inboxes controlled by
+  the tester.
+- Never commit credentials, recruiter/candidate PII, resumes, inbox bodies or model
+  provider secrets.
+- Never bypass suppression, approval, environment or send gates for convenience.
+- Agent/prompt changes need regression and adversarial evidence.
+- Report security issues privately according to [SECURITY.md](SECURITY.md).
 
-- **🐛 Found a bug?** Open an issue with reproduction steps and environment details.
-- **💡 Feature ideas?** Start a discussion or submit an Architecture Decision Record (ADR) draft in [`docs/adr/`](docs/adr/).
-- **🛠️ Pull Requests**:
-  1. Fork and create your branch from `main`.
-  2. Ensure all quality gates pass: `make fmt && make lint && make typecheck && make test`.
-  3. Submit your PR with a clear summary of changes.
+## Documentation map
 
----
+| Document | Purpose |
+|---|---|
+| [Enterprise Readiness](docs/ENTERPRISE_READINESS.md) | current vs target capability truth |
+| [Architecture](docs/ARCHITECTURE.md) | authoritative system/product architecture |
+| [Agent Safety](docs/AGENT_SAFETY.md) | grounding, model governance, evaluation |
+| [Data Model](docs/DATA_MODEL.md) | baseline schema and target migrations |
+| [Threat Model](docs/THREAT_MODEL.md) | assets, boundaries, threats and controls |
+| [Operations](docs/OPERATIONS.md) | topology, telemetry, SLOs, backup and release |
+| [Decisions](docs/DECISIONS.md) | locked and open product decisions |
+| [Implementation Plan](docs/IMPLEMENTATION_PLAN.md) | phased code plan and hard gates |
+| [ADRs](docs/adr/) | architectural rationale and supersession |
+| [Setup Guide](docs/SETUP_GUIDE.md) | current local setup/operation |
 
-## 💡 Guiding Philosophy
+## Contributing, governance and support
 
-> *"High-conviction job outreach is not a numbers game of mass AI spam — it is about delivering truthful, personalized, and respectful communication to teams where you can make a real impact."*
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [GOVERNANCE.md](GOVERNANCE.md),
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SUPPORT.md](SUPPORT.md), and
+[SECURITY.md](SECURITY.md).
 
-AutoMail was engineered to bring **privacy, compliance, and zero-hallucination guarantees** to individual job seekers. If you find this project valuable for your search, please consider giving it a ⭐️ on GitHub!
+A root license and contribution attestation are open decisions. External contribution
+rights/process must not be assumed until those are resolved.
+
+## Guiding philosophy
+
+> High-conviction outreach is not a mass-spam numbers game. It should be truthful,
+> relevant, reviewable, respectful and operationally safe.

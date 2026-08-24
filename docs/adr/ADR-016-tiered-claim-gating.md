@@ -1,7 +1,7 @@
 # ADR-016: Tiered claim gating + prompt regression harness
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §9.3, §24; refines ADR-009; fixes finding P1-11
+- **Status:** Accepted/implemented — historical baseline; ADR-021 governs target send eligibility
+- **Defines:** current hard/soft claim QA and prompt-regression baseline
 
 ## Context
 

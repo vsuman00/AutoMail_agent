@@ -1,7 +1,7 @@
 # ADR-009: Verified claim registry constrains all personalization
 
-- **Status:** Accepted (2026-08-14) — enforcement tiers in ADR-016
-- **Implements:** ARCHITECTURE §9, §17; DATA_MODEL `candidate_claim`
+- **Status:** Accepted/implemented — baseline; target strengthened by ADR-021
+- **Implements:** candidate-claim baseline; DATA_MODEL `candidate_claim`
 
 ## Context
 
@@ -19,8 +19,9 @@ verified claims (as system-injected data) and must cite claim ids per sentence;
 
 ## Consequences
 
-- Every generated sentence about the candidate is evidence-traceable
-  (acceptance criteria 5 and 14).
+- The registry and draft references provide a traceability baseline, but current
+  free-text QA does not prove complete proposition coverage. ADR-021's strict compiler
+  and sentence ledger are required before claiming every factual sentence is grounded.
 - Claim edits are explicit user actions with audit — never agent actions.
 - The claim registry is also the deterministic fallback's content source, so
   LLM-off mode is equally truthful.

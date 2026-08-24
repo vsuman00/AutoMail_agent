@@ -1,7 +1,8 @@
 # ADR-010: Single-user first; multi-user only after operational proof
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** DECISIONS D1; IMPLEMENTATION_PLAN Phase 7
+- **Status:** Superseded — by ADR-019
+- **Historical scope:** personal single-user baseline
+- **Historical decision:** original D1; no longer governs target architecture
 
 ## Context
 
@@ -16,14 +17,16 @@ Build for exactly one owner + one mailbox. Keep future-proofing only where it is
 nearly free: `user_account` table with role enum from day one, `user_id` tenancy
 column on contact-domain tables, provider connections modeled generically. Any
 multi-user work requires a **separate security and compliance review** before it
-starts (Phase 7).
+starts. ADR-019/020 now supersede this historical sequence.
 
-## Consequences
+## Consequences (historical)
 
-- No tenant plumbing slows Phases 0–6; schema never needs re-rooting later.
-- Access control is a local API token + OS user; RBAC is modeled, enforced
-  progressively.
-- SaaS scope creep is structurally blocked by this ADR.
+- The local baseline shipped faster with one API token and owner.
+- The assumption that scattered `user_id` columns avoided later re-rooting was too
+  weak: global/first-row queries, jobs, audit, integrations and encryption still need
+  an explicit workspace boundary.
+- ADR-019/020 now govern the self-hosted-first, workspace-scoped target. Hosted SaaS
+  remains deferred.
 
 ## Alternatives considered
 

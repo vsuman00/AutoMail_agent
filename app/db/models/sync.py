@@ -55,6 +55,10 @@ class SpreadsheetDocument(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"), index=True)
     connection_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("spreadsheet_connection.id"))
+    # Tenancy expand step (DATA_MODEL §12).
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     external_id: Mapped[str] = mapped_column(String(200), unique=True)  # Sheet file id
     title: Mapped[str] = mapped_column(String(300), default="")
     sheet_tab: Mapped[str] = mapped_column(String(200), default="Sheet1")

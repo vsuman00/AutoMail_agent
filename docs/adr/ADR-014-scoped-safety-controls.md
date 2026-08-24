@@ -1,7 +1,7 @@
 # ADR-014: Scoped safety controls (kill-switch model)
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §20; fixes finding P0-4
+- **Status:** Accepted/implemented — baseline; enterprise authorization/operations are target
+- **Defines:** transactional scoped safety controls; fixes historical finding P0-4
 
 ## Context
 
@@ -19,7 +19,8 @@ columns `halted, reason, set_by, set_at, cleared_by, cleared_at`. Rules:
    anomaly) may **set** a control but must notify and may never clear one.
 4. Agents — including the operations assistant — can never set or clear controls.
 5. Resuming after a global halt requires explicit confirmation; after a DB
-   restore it additionally requires provider reconciliation (ARCHITECTURE §23).
+   restore it additionally requires the provider/job/cursor reconciliation defined in
+   `OPERATIONS.md`.
 
 ## Consequences
 

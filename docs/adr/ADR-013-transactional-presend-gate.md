@@ -1,7 +1,7 @@
 # ADR-013: Transactional pre-send gate (single-transaction preflight)
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §12 step 7; fixes TOCTOU finding P0-3
+- **Status:** Accepted/implemented — baseline; enterprise replay checks are target
+- **Defines:** transactional pre-send command boundary; fixes historical TOCTOU finding P0-3
 
 ## Context
 
@@ -19,6 +19,10 @@ consumes one token from each rate bucket (`UPDATE … WHERE tokens >= 1 RETURNIN
 inserts the `send_attempt` (unique idempotency key); transitions the state to
 `SENDING`; writes the outbox row. Any failure rolls back everything. The provider
 call happens only after commit.
+
+**Current limitation:** the enterprise gate adds workspace/envelope/evidence/compiler and
+actual attachment-bytes/hash/capability checks. Attachment metadata alone does not
+satisfy this decision.
 
 ## Consequences
 

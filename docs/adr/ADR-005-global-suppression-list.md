@@ -1,7 +1,7 @@
 # ADR-005: Global, hash-only, deletion-surviving suppression list
 
-- **Status:** Accepted (2026-08-14)
-- **Implements:** ARCHITECTURE §16; DATA_MODEL `suppression_entry`; DECISIONS D20
+- **Status:** Accepted/implemented — single-workspace baseline; scope amended by ADR-020
+- **Defines:** deletion-surviving suppression and DECISIONS D20
 
 ## Context
 
@@ -18,6 +18,10 @@ send-gate transaction. Deleting a contact never deletes the suppression hash.
 Deactivation is operator-only and audited. Sources: reply keywords
 (stop/unsubscribe/remove/opt out), `List-Unsubscribe` mailto replies, hard bounces,
 manual entry, sheet `do_not_contact` flags.
+
+Under ADR-020, “global” means all campaigns/identities in the governed workspace or
+configured identity scope—not cross-customer plaintext/data sharing. A future hosted
+platform abuse layer is separate from tenant suppression and requires its own policy.
 
 ## Consequences
 

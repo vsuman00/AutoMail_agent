@@ -48,6 +48,11 @@ class Contact(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_account.id"), index=True)
+    # Tenancy expand step (DATA_MODEL §12): scoped uniqueness
+    # (workspace_id, normalized_email_hash) lands at the enforcement gate.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     normalized_email_hash: Mapped[str] = mapped_column(String(64), index=True)
     email_enc: Mapped[str] = mapped_column(Text)
     display_name: Mapped[str] = mapped_column(String(200), default="")

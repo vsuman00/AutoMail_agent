@@ -1,31 +1,74 @@
-# ADR-008: Provider adapter interface; campaign logic is provider-agnostic
+# ADR-008: Versioned email-provider capability contract
 
-- **Status:** Accepted (2026-08-14) — refined by ADR-011
-- **Implements:** ARCHITECTURE §14
+- **Status:** Accepted/implemented — baseline; contract expansion is target
+- **Refined by:** ADR-011, ADR-024
+- **Implements:** provider boundary in ARCHITECTURE §§6, 14, 21
 
 ## Context
 
-Email providers differ wildly in threading, events, quotas, and errors. Embedding
-Gmail specifics in campaign logic would make the fake adapter (dev), the Gmail
-adapter (prod), and any future provider mutually inconsistent.
+Email providers differ in threading, attachment limits, inbound cursors, delivery
+signals, quotas, errors and reconciliation. Earlier ADR text described a larger
+interface than the actual Python protocols. Documentation and code must distinguish the
+current minimal contract from the target service-provider interface.
 
 ## Decision
 
-All provider interaction goes through a small interface: `connect,
-validate_connection, send, send_in_thread, fetch_inbound(cursor), parse_dsn,
-classify_error, get_limits, disconnect`. Provider responses are normalized into
-platform events and a normalized error map (auth / permission / rate-limit /
-temporary / permanent / invalid-recipient / unknown). Campaign, policy, and
-scheduler code never import provider SDKs.
+### Baseline contract
+
+The existing reference boundary normalizes:
+
+- submit a `ProviderMessage` with an idempotency key;
+- accepted/rejected/retryable/timeout result;
+- inbound cursor and fetch;
+- sent-message reconciliation by stable RFC Message-ID;
+- provider thread and normalized inbound message metadata.
+
+Campaign/domain code does not import provider SDKs.
+
+### Target versioned capability contract
+
+Adapters declare contract version and capabilities:
+
+```text
+send_text, send_attachment, threading, inbound_poll,
+reconcile_sent, dsn, delivery_events, unsubscribe_header, limits
+```
+
+The target SPI defines:
+
+- connection validation and account identity;
+- message/attachment limits and supported MIME types;
+- submit/threading with stable platform idempotency/reconciliation anchors;
+- cursor semantics, expiry and backfill;
+- normalized provider/error taxonomy;
+- timeout, retry-after and unknown-outcome behavior;
+- provider metadata privacy/retention;
+- lifecycle/disconnect behavior;
+- contract-test fixtures and supported adapter/core versions.
+
+A missing capability blocks the feature; the platform must not simulate attachment or
+delivery support through metadata alone.
+
+Third-party adapters are in-tree/trusted initially. Untrusted in-process plugin loading
+is not supported; future extension isolation/signing/capability policy needs a separate
+ADR.
 
 ## Consequences
 
-- Dev uses a fake adapter that simulates accept/timeout/DSN — acceptance
-  criterion 11 is testable.
-- A second real provider (e.g. Microsoft Graph) is an additive adapter, not a
-  refactor.
-- Contract tests pin adapter behavior against recorded responses.
+- The fake provider implements the same advertised capabilities and failure semantics.
+- Gmail remains the reference implementation; another provider is additive only after
+  passing contract and reconciliation tests.
+- Provider capability is visible to policy/UI and included in readiness.
+- DSN parsing is an event-decoding capability, not a universal delivery guarantee.
 
-## Alternatives considered
+## Rejected alternatives
 
-Direct SDK calls in services (rejected: untestable, unswappable).
+- Direct SDK calls in application services.
+- An aspirational interface documented as if implemented.
+- Treating provider acceptance as delivery.
+
+## Exit criteria
+
+The Python protocol and ADR match; capabilities are negotiated; text, attachment,
+threading, inbound and reconciliation contract tests pass for each claimed adapter;
+and unsupported capabilities are blocked in policy/UI.

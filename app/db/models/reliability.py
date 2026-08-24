@@ -28,6 +28,10 @@ class Job(Base):
     __tablename__ = "job"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # Tenancy expand step (DATA_MODEL §12): jobs carry workspace + payload version.
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     queue: Mapped[str] = mapped_column(String(40), index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[str] = mapped_column(String(10), default="queued", index=True)
@@ -112,6 +116,10 @@ class PolicyDecision(Base):
     __tablename__ = "policy_decision"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # Tenancy expand step (DATA_MODEL §12).
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     entity_type: Mapped[str] = mapped_column(String(30))
     entity_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
     decision: Mapped[str] = mapped_column(String(10))
@@ -131,6 +139,10 @@ class AuditEvent(Base):
     action: Mapped[str] = mapped_column(String(60), index=True)
     entity_type: Mapped[str] = mapped_column(String(30))
     entity_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    # Tenancy expand step (DATA_MODEL §12): actor and target workspace explicit.
+    target_workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     correlation: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -151,6 +163,10 @@ class AgentRun(Base):
     request_id: Mapped[str] = mapped_column(String(200), unique=True)
     agent: Mapped[str] = mapped_column(String(40), index=True)
     entity_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    # Tenancy expand step (DATA_MODEL §12).
+    target_workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspace.id"), nullable=True, index=True
+    )
     input_snapshot_hash: Mapped[str] = mapped_column(String(64))
     output: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     output_schema_version: Mapped[str] = mapped_column(String(20))
