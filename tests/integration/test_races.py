@@ -10,23 +10,81 @@ Proofs:
 - out-of-order history: bounce processed first makes a later reply no-op-repliable
 """
 
+import asyncio
+
 import pytest
 from sqlalchemy import select
 
 from app.db.models import (
+    Approval,
     ConversationThread,
     FollowupSchedule,
     InboundMessage,
+    MessageDraft,
     ProviderConnection,
 )
 from app.domain.states import FollowupState, OutreachState
 from app.providers.dsn import DsnReport
 from app.providers.fake import FakeProvider, make_inbound
-from app.services import inbound_service, send_orchestrator
+from app.services import approval_service, inbound_service, send_orchestrator
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import advance_to_sendable
 
 pytestmark = [requires_db, pytest.mark.failure, pytest.mark.integration]
+
+
+async def test_concurrent_draft_decisions_have_one_immutable_result(
+    db, db_factory, base, fernet, pepper, clock
+) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    ctx.outreach.state = OutreachState.READY_FOR_REVIEW
+    revision = MessageDraft(
+        outreach_id=ctx.outreach.id,
+        subject_enc=ctx.draft.subject_enc,
+        body_enc=ctx.draft.body_enc,
+        content_hash=ctx.draft.content_hash,
+        stage="initial",
+        origin="deterministic",
+    )
+    db.add(revision)
+    await db.commit()
+
+    async def decide_in_new_session(decision: str):
+        async with db_factory() as session:
+            draft = await session.get(MessageDraft, revision.id)
+            outreach = await session.get(type(ctx.outreach), ctx.outreach.id)
+            assert draft is not None and outreach is not None
+            result = await approval_service.decide(
+                session,
+                draft=draft,
+                outreach=outreach,
+                decision=decision,
+                decided_by="user:owner",
+                clock=clock,
+            )
+            await session.commit()
+            return result.id
+
+    results = await asyncio.gather(
+        decide_in_new_session("approved"), decide_in_new_session("approved")
+    )
+    approvals = (await db.scalars(select(Approval).where(Approval.draft_id == revision.id))).all()
+    assert len(approvals) == 1
+    assert len(set(results)) == 1
+
+    async with db_factory() as session:
+        draft = await session.get(MessageDraft, revision.id)
+        outreach = await session.get(type(ctx.outreach), ctx.outreach.id)
+        assert draft is not None and outreach is not None
+        with pytest.raises(approval_service.ApprovalError, match="approval_conflict"):
+            await approval_service.decide(
+                session,
+                draft=draft,
+                outreach=outreach,
+                decision="rejected",
+                decided_by="user:owner",
+                clock=clock,
+            )
 
 
 async def _sent_with_followup(db, base, fernet, pepper, clock):

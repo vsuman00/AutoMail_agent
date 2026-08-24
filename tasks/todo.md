@@ -67,6 +67,8 @@ send-job enqueueing; derive recipients only through batch membership.
 
 ### T03: Enforce one immutable approval decision per draft
 
+Status: complete in the current implementation slice; race, gate and flow tests pass, with a replayable uniqueness migration.
+
 **Description:** Replace check-then-insert approval behavior with a database-backed,
 race-safe invariant and explicit immutable draft-revision semantics.
 

@@ -1,8 +1,11 @@
 """Human approval service (ADR-004): hash-bound, expiring, double-click safe."""
 
+import uuid
 from datetime import timedelta
+from typing import cast
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -28,21 +31,44 @@ async def decide(
     clock: Clock,
     note: str | None = None,
 ) -> Approval:
-    if outreach.state != OutreachState.READY_FOR_REVIEW:
-        raise ApprovalError(f"outreach not reviewable in state {outreach.state}")
     existing = await session.scalar(select(Approval).where(Approval.draft_id == draft.id))
     if existing is not None:
-        return existing  # double-click / duplicate submit is a no-op
+        if existing.decision != decision:
+            raise ApprovalError("approval_conflict")
+        return existing  # repeated identical decision is an idempotent no-op
 
-    approval = Approval(
-        draft_id=draft.id,
-        content_hash=draft.content_hash,  # binds the exact approved content
-        decision=decision,
-        decided_by=decided_by,
-        expires_at=clock.now() + APPROVAL_TTL,
-        note=note,
+    if outreach.state != OutreachState.READY_FOR_REVIEW:
+        raise ApprovalError(f"outreach not reviewable in state {outreach.state}")
+
+    approval_id = uuid.uuid4()
+    expires_at = clock.now() + APPROVAL_TTL
+    result = await session.execute(
+        pg_insert(Approval)
+        .values(
+            id=approval_id,
+            draft_id=draft.id,
+            content_hash=draft.content_hash,
+            decision=decision,
+            decided_by=decided_by,
+            expires_at=expires_at,
+            note=note,
+        )
+        .on_conflict_do_nothing(index_elements=["draft_id"])
+        .returning(Approval.id)
     )
-    session.add(approval)
+    inserted = result.scalar_one_or_none()
+    if inserted is None:
+        existing = await session.scalar(select(Approval).where(Approval.draft_id == draft.id))
+        if existing is None:
+            raise ApprovalError("approval_conflict")
+        if existing.decision != decision:
+            raise ApprovalError("approval_conflict")
+        return cast(Approval, existing)
+
+    approval = await session.get(Approval, approval_id)
+    assert approval is not None
+    # The insert above is the race-safe ownership decision. Only its winner
+    # transitions the outreach and emits the approval audit event.
     outreach.state = OutreachState.APPROVED if decision == "approved" else OutreachState.REJECTED
     await audit.record(
         session,

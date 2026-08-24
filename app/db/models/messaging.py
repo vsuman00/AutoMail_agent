@@ -86,6 +86,7 @@ class Approval(Base):
     """Immutable. Binds content_hash; expires (default 14 days)."""
 
     __tablename__ = "approval"
+    __table_args__ = (UniqueConstraint("draft_id", name="uq_approval_draft"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     draft_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("message_draft.id"), index=True)
