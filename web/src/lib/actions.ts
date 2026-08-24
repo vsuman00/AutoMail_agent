@@ -61,16 +61,72 @@ export async function campaignAction(
   formData: FormData,
 ): Promise<void> {
   const action = field(formData, "action");
-  const err = await attempt(() =>
-    apiPost(`/api/v1/campaigns/${campaignId}/action`, { action }),
-  );
+  let operationId = "";
+  const err = await attempt(async () => {
+    const response = await apiPost<{ operation?: { id: string } }>(
+      `/api/v1/campaigns/${campaignId}/action`,
+      { action, batch_id: field(formData, "batch_id") || null },
+    );
+    operationId = response.operation?.id ?? "";
+  });
   revalidatePath(`/campaigns/${campaignId}`);
   revalidatePath("/campaigns");
   revalidatePath("/drafts");
   redirect(
     err
       ? withQuery(`/campaigns/${campaignId}`, { error: err })
-      : withQuery(`/campaigns/${campaignId}`, { ok: `action:${action}` }),
+      : withQuery(
+          `/campaigns/${campaignId}`,
+          { ok: operationId ? `operation:${operationId}` : `action:${action}` },
+        ),
+  );
+}
+
+export async function createCampaignBatchAction(
+  campaignId: string,
+  formData: FormData,
+): Promise<void> {
+  const contact_ids = formData
+    .getAll("contact_ids")
+    .filter((value): value is string => typeof value === "string" && value.length > 0);
+  const err = await attempt(() =>
+    apiPost(`/api/v1/campaigns/${campaignId}/batches`, {
+      contact_ids,
+      attachment_mode: "none",
+      selection_note: field(formData, "selection_note"),
+    }),
+  );
+  revalidatePath(`/campaigns/${campaignId}`);
+  redirect(
+    err
+      ? withQuery(`/campaigns/${campaignId}`, { error: err })
+      : withQuery(`/campaigns/${campaignId}`, { ok: "batch_sealed" }),
+  );
+}
+
+export async function cancelOperationAction(
+  campaignId: string,
+  operationId: string,
+): Promise<void> {
+  const err = await attempt(() => apiPost(`/api/v1/operations/${operationId}/cancel`));
+  revalidatePath(`/campaigns/${campaignId}`);
+  redirect(
+    err
+      ? withQuery(`/campaigns/${campaignId}`, { error: err })
+      : withQuery(`/campaigns/${campaignId}`, { ok: "operation_cancelled" }),
+  );
+}
+
+export async function retryOperationAction(
+  campaignId: string,
+  operationId: string,
+): Promise<void> {
+  const err = await attempt(() => apiPost(`/api/v1/operations/${operationId}/retry`));
+  revalidatePath(`/campaigns/${campaignId}`);
+  redirect(
+    err
+      ? withQuery(`/campaigns/${campaignId}`, { error: err })
+      : withQuery(`/campaigns/${campaignId}`, { ok: "operation_retried" }),
   );
 }
 

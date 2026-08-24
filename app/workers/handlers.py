@@ -16,7 +16,13 @@ from app.db.models import Job, ProviderConnection
 from app.domain.error_codes import SEND_DISABLED
 from app.providers.base import EmailProvider, InboundProvider
 from app.providers.fake import FakeProvider
-from app.services import followup_service, inbound_service, reconcile_service, send_orchestrator
+from app.services import (
+    campaign_preparation_service,
+    followup_service,
+    inbound_service,
+    reconcile_service,
+    send_orchestrator,
+)
 from app.workers.runner import PermanentJobError
 
 if TYPE_CHECKING:
@@ -260,6 +266,21 @@ async def handle_draft_qa(
         )
 
 
+async def handle_campaign_prepare(
+    session: AsyncSession,
+    job: Job,
+    *,
+    settings: Settings,
+) -> None:
+    """Prepare one selected outreach and advance its durable operation."""
+    await campaign_preparation_service.prepare_one(
+        session,
+        job=job,
+        settings=settings,
+        clock=SystemClock(),
+    )
+
+
 async def handle_retention(
     session: AsyncSession,
     job: Job,
@@ -393,6 +414,9 @@ def build_handler(
     async def _draft_qa(session: AsyncSession, job: Job) -> None:
         await handle_draft_qa(session, job, settings=settings)
 
+    async def _campaign_prepare(session: AsyncSession, job: Job) -> None:
+        await handle_campaign_prepare(session, job, settings=settings)
+
     async def _sheet_sync(session: AsyncSession, job: Job) -> None:
         await handle_sheet_sync(session, job, settings=settings, sheets_adapter=sheets_adapter)
 
@@ -406,6 +430,7 @@ def build_handler(
         "scheduler": _scheduler,
         "followup": _followup,
         "draft_qa": _draft_qa,
+        "campaign_prepare": _campaign_prepare,
         "sheet_sync": _sheet_sync,
         "retention": _retention,
     }

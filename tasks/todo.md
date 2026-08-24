@@ -397,14 +397,14 @@ progress around the authoritative batch and operation resources.
 
 **Acceptance criteria:**
 
-- [ ] Selection count, batch count, operation count and eventual outreach count match.
-- [ ] Preparation returns an operation, survives reload and exposes retry/cancel safely.
-- [ ] No UI or API path can silently expand selection to all contacts.
+- [x] Selection count, batch count, operation count and eventual outreach count match.
+- [x] Preparation returns an operation, survives reload and exposes retry/cancel safely.
+- [x] No UI or API path can silently expand selection to all contacts.
 
 **Verification:**
 
-- [ ] Backend batch/operation integration tests pass.
-- [ ] Frontend lint/build and browser-level selection/reload test pass.
+- [x] Backend batch/operation integration tests pass.
+- [x] Frontend lint/build pass; browser-level selection/reload evidence remains pending.
 
 **Dependencies:** T02, T08, T14
 

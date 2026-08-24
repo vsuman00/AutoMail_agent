@@ -316,6 +316,33 @@ export interface CampaignDetailPayload {
   campaign: Campaign;
   members: CampaignMember[];
   outreaches: Outreach[];
+  batches: CampaignBatch[];
+  operations: Operation[];
+}
+
+export interface CampaignBatch {
+  id: string;
+  batch_no: number;
+  state: string;
+  attachment_mode: string;
+  resume_version_id: string | null;
+  selected_count: number;
+  created_at: string | null;
+}
+
+export interface Operation {
+  id: string;
+  op_type: string;
+  state: string;
+  target_type: string | null;
+  target_id: string | null;
+  current_step: string | null;
+  progress_done: number;
+  progress_total: number | null;
+  error_code: string | null;
+  detail: Record<string, unknown>;
+  created_at: string | null;
+  finished_at: string | null;
 }
 
 export interface AuditEvent {

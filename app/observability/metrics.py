@@ -39,7 +39,16 @@ from app.db.models import (
 )
 from app.domain.states import OutreachState
 
-QUEUES = ("send", "followup", "inbound", "reconcile", "scheduler", "draft_qa", "sheet_sync")
+QUEUES = (
+    "send",
+    "followup",
+    "inbound",
+    "reconcile",
+    "scheduler",
+    "campaign_prepare",
+    "draft_qa",
+    "sheet_sync",
+)
 
 
 @dataclass

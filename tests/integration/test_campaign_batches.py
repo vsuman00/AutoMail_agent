@@ -11,12 +11,15 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.api.routes.api_v1_campaigns import CampaignCreateBody
+from app.core.config import Settings
 from app.core.crypto import encrypt_str
 from app.db.models import (
     CampaignBatch,
     CampaignBatchContact,
     Contact,
     Job,
+    MessageDraft,
+    Outreach,
     ResumeAsset,
     ResumeVersion,
 )
@@ -24,11 +27,16 @@ from app.providers.base import provider_capabilities_for_kind
 from app.providers.fake import FakeProvider
 from app.services import (
     approval_service,
+    campaign_preparation_service,
     campaign_service,
     drafting_service,
+    operation_service,
     resume_service,
     send_orchestrator,
+    tenancy,
 )
+from app.workers.handlers import build_handler
+from app.workers.runner import run_once
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import import_csv
 
@@ -357,3 +365,84 @@ async def test_batch_numbers_increment_per_campaign(db, base, fernet, pepper) ->
     ).all()
     assert [b.batch_no for b in rows] == [1, 2]
     assert b1.id != b2.id
+
+
+async def test_selected_batch_preparation_is_durable_and_bounded(
+    db, db_factory, base, fernet, pepper, clock
+) -> None:
+    await import_csv(db, base, fernet, pepper, clock)
+    contacts = (await db.scalars(select(Contact).order_by(Contact.display_name))).all()
+    campaign = await campaign_service.create_campaign(
+        db,
+        name="durable-preparation",
+        template_version_id=base.tv.id,
+        sending_identity_id=base.identity.id,
+        contact_ids=[contact.id for contact in contacts],
+        actor="user:owner",
+    )
+    batch = await campaign_service.create_batch(
+        db, campaign=campaign, contact_ids=[contacts[0].id], actor="user:owner"
+    )
+    await campaign_service.run_eligibility(db, campaign=campaign, actor="user:owner", clock=clock)
+    await campaign_service.approve_campaign(
+        db,
+        campaign=campaign,
+        identity=base.identity,
+        actor="user:owner",
+        clock=clock,
+    )
+    outreaches = await campaign_service.start_campaign(
+        db, campaign=campaign, identity=base.identity, batch=batch, actor="user:owner"
+    )
+    assert len(outreaches) == 1
+
+    context = await tenancy.resolve_community_context(db)
+    operation, created = await operation_service.create_operation(
+        db,
+        context,
+        op_type=campaign_preparation_service.PREPARATION_OPERATION_TYPE,
+        idempotency_key=f"campaign.prepare:{campaign.id}:{batch.id}",
+        target_type="campaign_batch",
+        target_id=batch.id,
+        progress_total=len(outreaches),
+        actor="user:owner",
+        detail={"campaign_id": str(campaign.id), "batch_id": str(batch.id)},
+        clock=clock,
+    )
+    assert created
+    await campaign_preparation_service.enqueue_batch_jobs(
+        db,
+        campaign=campaign,
+        batch=batch,
+        operation=operation,
+        outreach_ids=[outreach.id for outreach in outreaches],
+        clock=clock,
+    )
+    await db.commit()
+
+    settings = Settings(env="dev", llm_mode="off")
+    handler = build_handler(
+        "campaign_prepare",
+        settings,
+        send_provider=FakeProvider(),
+        inbound_provider=FakeProvider(),
+    )
+    assert await run_once(
+        db_factory,
+        campaign_preparation_service.PREPARATION_QUEUE,
+        worker_id="prepare-test",
+        clock=clock,
+        handler=handler,
+    )
+
+    await db.refresh(operation)
+    await db.refresh(outreaches[0])
+    assert operation.state == "succeeded"
+    assert operation.progress_done == 1
+    assert outreaches[0].state == "READY_FOR_REVIEW"
+    assert await db.scalar(select(MessageDraft).where(MessageDraft.outreach_id == outreaches[0].id))
+    assert await db.scalar(
+        select(Outreach).where(Outreach.campaign_contact_id == outreaches[0].campaign_contact_id)
+    )
+    # The unselected campaign member never acquired an outreach row.
+    assert len((await db.scalars(select(Outreach))).all()) == 1

@@ -152,7 +152,7 @@ Phase F: production and enterprise
 - [ ] T12 Store, scan, encrypt and bind reviewed PDF versions (implementation complete; restore drill pending).
 - [ ] T13 Deliver and reconcile the exact approved PDF through Gmail (implementation complete; live evidence pending).
 - [ ] T14 Add manual and paste-grid recruiter intake through the shared importer (implementation complete; live UI evidence pending).
-- [ ] T15 Add explicit selection and durable operation progress to the primary UI.
+- [ ] T15 Add explicit selection and durable operation progress to the primary UI (implementation complete; browser selection/reload evidence pending).
 
 ### Gate C: Supervised Real-Email Pilot
 

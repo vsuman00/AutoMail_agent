@@ -6,11 +6,11 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api import serializers as json
+from app.api.routes.api_v1_operations import operation_json
 from app.api.routes.ui import ACTOR, Db, _fernet
-from app.api.routes.ui_campaigns import _generate_drafts
 from app.core.crypto import decrypt_str
 from app.db.models import (
     Campaign,
@@ -19,13 +19,14 @@ from app.db.models import (
     CampaignContact,
     Contact,
     MessageTemplate,
+    Operation,
     Outreach,
     SendingIdentity,
     TemplateVersion,
 )
 from app.domain import safety
 from app.providers.base import provider_capabilities_for_kind
-from app.services import campaign_service
+from app.services import campaign_preparation_service, campaign_service, operation_service, tenancy
 from app.services.campaign_service import CampaignError
 
 router = APIRouter(tags=["api-v1-campaigns"])
@@ -151,6 +152,44 @@ async def campaign_detail(request: Request, db: Db, campaign_id: uuid.UUID) -> d
         .scalars()
         .all()
     )
+    batches = (
+        await db.scalars(
+            select(CampaignBatch)
+            .where(CampaignBatch.campaign_id == campaign_id)
+            .order_by(CampaignBatch.batch_no.desc())
+        )
+    ).all()
+    batch_rows: list[dict[str, Any]] = []
+    for batch in batches:
+        selected = await db.scalar(
+            select(func.count(CampaignBatchContact.id)).where(
+                CampaignBatchContact.batch_id == batch.id
+            )
+        )
+        batch_rows.append(
+            {
+                "id": str(batch.id),
+                "batch_no": batch.batch_no,
+                "state": batch.state,
+                "attachment_mode": batch.attachment_mode,
+                "resume_version_id": str(batch.resume_version_id)
+                if batch.resume_version_id
+                else None,
+                "selected_count": int(selected or 0),
+                "created_at": batch.created_at.isoformat() if batch.created_at else None,
+            }
+        )
+    operations = (
+        await db.scalars(
+            select(Operation)
+            .where(
+                Operation.op_type == "campaign.prepare",
+                Operation.target_type == "campaign_batch",
+                Operation.target_id.in_([batch.id for batch in batches]),
+            )
+            .order_by(Operation.created_at.desc())
+        )
+    ).all()
     fernet = _fernet(request)
     return {
         "campaign": json.campaign_json(campaign),
@@ -158,6 +197,8 @@ async def campaign_detail(request: Request, db: Db, campaign_id: uuid.UUID) -> d
             json.campaign_member_json(m, c, decrypt_str(fernet, c.email_enc)) for m, c in members
         ],
         "outreaches": [json.outreach_json(o) for o in outreaches],
+        "batches": batch_rows,
+        "operations": [operation_json(op) for op in operations],
     }
 
 
@@ -200,10 +241,45 @@ async def campaign_action(
             )
         elif action == "start":
             assert batch is not None
-            outreaches = await campaign_service.start_campaign(
-                db, campaign=campaign, identity=identity, batch=batch, actor=ACTOR
+            context = await tenancy.resolve_community_context(db)
+            idempotency_key = f"campaign.prepare:{campaign.id}:{batch.id}"
+            operation = await operation_service.find_by_idempotency_key(
+                db, context, idempotency_key
             )
-            await _generate_drafts(db, request, campaign, outreaches)
+            if operation is None:
+                outreaches = await campaign_service.start_campaign(
+                    db,
+                    campaign=campaign,
+                    identity=identity,
+                    batch=batch,
+                    actor=ACTOR,
+                )
+                detail = {
+                    "campaign_id": str(campaign.id),
+                    "batch_id": str(batch.id),
+                    "selected_count": int((batch.policy_snapshot or {}).get("selected_count", 0)),
+                }
+                operation, created = await operation_service.create_operation(
+                    db,
+                    context,
+                    op_type=campaign_preparation_service.PREPARATION_OPERATION_TYPE,
+                    idempotency_key=idempotency_key,
+                    target_type="campaign_batch",
+                    target_id=batch.id,
+                    progress_total=len(outreaches),
+                    actor=ACTOR,
+                    detail=detail,
+                    clock=clock,
+                )
+                if created:
+                    await campaign_preparation_service.enqueue_batch_jobs(
+                        db,
+                        campaign=campaign,
+                        batch=batch,
+                        operation=operation,
+                        outreach_ids=[outreach.id for outreach in outreaches],
+                        clock=clock,
+                    )
         elif action == "enqueue":
             assert batch is not None
             await campaign_service.enqueue_approved(
@@ -223,4 +299,8 @@ async def campaign_action(
         await db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     await db.commit()
-    return {"ok": True, "state": campaign.state}
+    response: dict[str, Any] = {"ok": True, "state": campaign.state}
+    if action == "start":
+        assert operation is not None
+        response["operation"] = operation_json(operation)
+    return response

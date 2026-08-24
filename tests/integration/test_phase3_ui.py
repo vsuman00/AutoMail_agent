@@ -8,8 +8,10 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
+from app.core.clock import SystemClock
 from app.core.config import Settings
 from app.db.models import (
+    Contact,
     ConversationThread,
     DeadLetterItem,
     FollowupSchedule,
@@ -22,10 +24,11 @@ from app.domain.states import FollowupState, OutreachState
 from app.main import create_app
 from app.providers.fake import FakeProvider, make_inbound
 from app.services import inbound_service, send_orchestrator
+from app.workers.dev_runner import drain_jobs
 from app.workers.handlers import build_handler, handle_followup
 from app.workers.runner import run_once
 from tests.integration.conftest import requires_db
-from tests.integration.helpers import advance_to_sendable
+from tests.integration.helpers import advance_to_sendable, import_csv
 
 pytestmark = [requires_db, pytest.mark.integration]
 
@@ -144,6 +147,60 @@ async def test_followup_api_approval_enqueues_exact_reviewed_job(
     job = await db.scalar(select(Job).where(Job.idempotency_key == job_key))
     assert job is not None
     assert job.payload["draft_id"] == str(draft.id)
+
+
+async def test_campaign_api_returns_durable_selected_batch_operation(
+    db, db_factory, base, fernet, pepper, clock, api, settings
+) -> None:
+    await import_csv(db, base, fernet, pepper, clock)
+    await db.commit()
+    contacts = (await db.scalars(select(Contact).order_by(Contact.display_name))).all()
+    campaign_response = await api.post(
+        "/api/v1/campaigns",
+        json={
+            "name": "api-preparation",
+            "template_version_id": str(base.tv.id),
+            "sending_identity_id": str(base.identity.id),
+            "contact_ids": [str(contact.id) for contact in contacts],
+        },
+    )
+    assert campaign_response.status_code == 201
+    campaign_id = campaign_response.json()["id"]
+
+    assert (
+        await api.post(f"/api/v1/campaigns/{campaign_id}/action", json={"action": "validate"})
+    ).status_code == 200
+    assert (
+        await api.post(f"/api/v1/campaigns/{campaign_id}/action", json={"action": "approve"})
+    ).status_code == 200
+    batch_response = await api.post(
+        f"/api/v1/campaigns/{campaign_id}/batches",
+        json={"contact_ids": [str(contacts[0].id)]},
+    )
+    assert batch_response.status_code == 201
+    batch_id = batch_response.json()["id"]
+
+    start_response = await api.post(
+        f"/api/v1/campaigns/{campaign_id}/action",
+        json={"action": "start", "batch_id": batch_id},
+    )
+    assert start_response.status_code == 200
+    operation_id = start_response.json()["operation"]["id"]
+    repeated_start = await api.post(
+        f"/api/v1/campaigns/{campaign_id}/action",
+        json={"action": "start", "batch_id": batch_id},
+    )
+    assert repeated_start.status_code == 200
+    assert repeated_start.json()["operation"]["id"] == operation_id
+    await drain_jobs(db_factory, settings, clock=SystemClock())
+
+    detail = (await api.get(f"/api/v1/campaigns/{campaign_id}")).json()
+    assert detail["batches"][0]["selected_count"] == 1
+    assert len(detail["operations"]) == 1
+    assert detail["operations"][0]["id"] == operation_id
+    assert detail["operations"][0]["state"] == "succeeded"
+    assert detail["operations"][0]["progress_done"] == 1
+    assert len(detail["outreaches"]) == 1
 
 
 async def test_dlq_replay_reenters_policy_and_is_blocked_again(

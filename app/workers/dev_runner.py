@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 MAX_DRAIN_ROUNDS = 5
 
 DRAIN_QUEUES = [
+    "campaign_prepare",
     "draft_qa",
     "sheet_sync",
     "send",

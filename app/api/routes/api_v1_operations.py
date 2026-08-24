@@ -41,7 +41,7 @@ class CreateOperationBody(BaseModel):
     progress_total: int | None = Field(default=None, ge=0)
 
 
-def _serialize(op: Operation) -> dict[str, Any]:
+def operation_json(op: Operation) -> dict[str, Any]:
     return {
         "id": str(op.id),
         "op_type": op.op_type,
@@ -52,6 +52,7 @@ def _serialize(op: Operation) -> dict[str, Any]:
         "progress_done": op.progress_done,
         "progress_total": op.progress_total,
         "error_code": op.error_code,
+        "detail": op.detail or {},
         "created_at": op.created_at.isoformat() if op.created_at else None,
         "finished_at": op.finished_at.isoformat() if op.finished_at else None,
     }
@@ -76,7 +77,7 @@ async def list_operations(
     items = ops[:bounded_limit]
     return {
         "version": "v1",
-        "items": [_serialize(op) for op in items],
+        "items": [operation_json(op) for op in items],
         "next_cursor": operation_service.encode_operation_cursor(items[-1]) if has_next else None,
     }
 
@@ -101,7 +102,7 @@ async def create_operation(
         await db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     await db.commit()
-    return {**_serialize(op), "_created": created}
+    return {**operation_json(op), "_created": created}
 
 
 @router.get("/operations/{operation_id}")
@@ -111,4 +112,56 @@ async def get_operation(db: Db, context: ContextDep, operation_id: uuid.UUID) ->
     except operation_service.OperationNotFound:
         # Scoped 404: existence in another workspace is never disclosed.
         raise HTTPException(status_code=404, detail="operation not found") from None
-    return _serialize(op)
+    return operation_json(op)
+
+
+@router.post("/operations/{operation_id}/cancel")
+async def cancel_operation(
+    request: Request, db: Db, context: ContextDep, operation_id: uuid.UUID
+) -> dict[str, Any]:
+    try:
+        op = await operation_service.get_operation(db, context, operation_id)
+    except operation_service.OperationNotFound:
+        raise HTTPException(status_code=404, detail="operation not found") from None
+    await operation_service.cancel_operation(db, op, now=request.app.state.clock.now())
+    await db.commit()
+    return operation_json(op)
+
+
+@router.post("/operations/{operation_id}/retry", status_code=202)
+async def retry_operation(
+    request: Request, db: Db, context: ContextDep, operation_id: uuid.UUID
+) -> dict[str, Any]:
+    try:
+        operation = await operation_service.get_operation(db, context, operation_id)
+    except operation_service.OperationNotFound:
+        raise HTTPException(status_code=404, detail="operation not found") from None
+    if operation.op_type != "campaign.prepare" or operation.state != "failed":
+        raise HTTPException(status_code=409, detail="operation_not_retryable")
+
+    from app.db.models import Campaign, CampaignBatch
+    from app.services import campaign_preparation_service
+
+    campaign_id = operation.detail.get("campaign_id") if operation.detail else None
+    batch_id = operation.detail.get("batch_id") if operation.detail else None
+    try:
+        campaign = await db.get(Campaign, uuid.UUID(str(campaign_id)))
+        batch = await db.get(CampaignBatch, uuid.UUID(str(batch_id)))
+    except (ValueError, TypeError):
+        campaign = batch = None
+    if campaign is None or batch is None or batch.campaign_id != campaign.id:
+        raise HTTPException(status_code=409, detail="operation_target_missing")
+    try:
+        retry, created = await campaign_preparation_service.create_retry_operation(
+            db,
+            operation=operation,
+            campaign=campaign,
+            batch=batch,
+            context=context,
+            clock=request.app.state.clock,
+        )
+    except ValueError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return {**operation_json(retry), "_created": created}

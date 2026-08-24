@@ -4,8 +4,9 @@
 
 **Audience:** frontend, CLI, integration and provider developers
 
-> Requirements below are not uniformly enforced today. Current routes include
-> synchronous/unbounded/fixed-actor behavior, including campaign preparation paths.
+> Requirements below are not uniformly enforced today. The legacy Jinja campaign
+> compatibility path remains synchronous; the canonical Next.js `/api/v1` campaign
+> preparation path returns a durable operation and queues bounded preparation work.
 > IMPLEMENTATION_PLAN Phase 3 introduces operation resources, explicit selected
 > batches, idempotency, pagination and compatibility tests before this contract can be
 > treated as supported.
@@ -85,6 +86,13 @@ sync, export, retention, replay, backup/restore and key rotation return `202` pl
 States: `QUEUED`, `RUNNING`, `WAITING_REVIEW`, `SUCCEEDED`, `FAILED`, `CANCELLED`.
 Steps/progress use stable values/counts; errors use stable codes. Retrying the same
 idempotency key returns the same compatible operation/result.
+
+Campaign preparation creates one `campaign.prepare` operation for one sealed batch,
+then enqueues one `campaign_prepare` job per eligible outreach. The operation detail
+contains the campaign and batch identifiers, and progress counts only committed
+`READY_FOR_REVIEW` rows. `POST /api/v1/operations/{id}/cancel` is cooperative;
+`POST /api/v1/operations/{id}/retry` creates an idempotent retry for unresolved
+outreaches after a failed preparation.
 
 Cancellation is cooperative and cannot undo external effects. A send already submitted
 transitions through provider outcome/reconciliation, not fake cancellation.
