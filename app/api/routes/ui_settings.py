@@ -9,6 +9,7 @@ forces a fresh Google consent (the user's requirement).
 """
 
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -30,20 +31,33 @@ def _base(request: Request) -> str:
 
 
 def _back(path: str, **params: str) -> RedirectResponse:
-    qs = "&".join(f"{k}={v}" for k, v in params.items())
+    qs = urlencode(params)
     return RedirectResponse(f"{path}?{qs}" if qs else path, status_code=303)
 
 
-def _cookie(resp: RedirectResponse, state_token: str) -> RedirectResponse:
+def _cookie(resp: RedirectResponse, state_token: str, *, secure: bool) -> RedirectResponse:
     resp.set_cookie(
         STATE_COOKIE,
         state_token,
         max_age=STATE_TTL_SECONDS,
         httponly=True,
         samesite="lax",
-        secure=False,  # localhost
+        secure=secure,
     )
     return resp
+
+
+def _secure_oauth_cookie(request: Request) -> bool:
+    return not (
+        request.url.scheme == "http" and request.url.hostname in {"localhost", "127.0.0.1", "::1"}
+    )
+
+
+def _oauth_error(exc: IntegrationError) -> str:
+    code = str(exc).split(":", 1)[0]
+    if code in {"invalid_or_expired_auth_state", "no_refresh_token"}:
+        return code
+    return "oauth_exchange_failed"
 
 
 def _safe_return(path: str | None) -> str | None:
@@ -70,7 +84,11 @@ async def gmail_connect(request: Request) -> RedirectResponse:
     state_token, url = integrations.gmail_connect(
         request.app.state.settings, _base(request), return_path=return_path
     )
-    return _cookie(RedirectResponse(url, status_code=307), state_token)
+    return _cookie(
+        RedirectResponse(url, status_code=307),
+        state_token,
+        secure=_secure_oauth_cookie(request),
+    )
 
 
 @router.get("/ui/settings/gmail/oauth/redirect")
@@ -90,7 +108,7 @@ async def gmail_callback(
             token,
         )
     except IntegrationError as exc:
-        resp = _back("/ui/settings", error=str(exc))
+        resp = _back("/ui/settings", error=_oauth_error(exc))
         resp.delete_cookie(STATE_COOKIE)
         return resp
     master = resolve_master_key(env=request.app.state.settings.env)
@@ -98,10 +116,8 @@ async def gmail_callback(
     target = _safe_return(_parsed[1] if _parsed else None)
     if target:
         sep = "&" if "?" in target else "?"
-        resp = RedirectResponse(
-            f"{target}{sep}ok=gmail_connected&email={info.get('email', '')}",
-            status_code=303,
-        )
+        query = urlencode({"ok": "gmail_connected", "email": info.get("email", "")})
+        resp = RedirectResponse(f"{target}{sep}{query}", status_code=303)
     else:
         resp = _back("/ui/settings", ok="gmail_connected", email=info.get("email", ""))
     resp.delete_cookie(STATE_COOKIE)
@@ -114,7 +130,11 @@ async def sheets_connect(request: Request) -> RedirectResponse:
     state_token, url = integrations.sheets_connect(
         request.app.state.settings, _base(request), return_path=return_path
     )
-    return _cookie(RedirectResponse(url, status_code=307), state_token)
+    return _cookie(
+        RedirectResponse(url, status_code=307),
+        state_token,
+        secure=_secure_oauth_cookie(request),
+    )
 
 
 @router.get("/ui/settings/google_sheets/oauth/redirect")
@@ -134,7 +154,7 @@ async def sheets_callback(
             token,
         )
     except IntegrationError as exc:
-        resp = _back("/ui/settings", error=str(exc))
+        resp = _back("/ui/settings", error=_oauth_error(exc))
         resp.delete_cookie(STATE_COOKIE)
         return resp
     master = resolve_master_key(env=request.app.state.settings.env)
@@ -142,7 +162,8 @@ async def sheets_callback(
     target = _safe_return(_parsed[1] if _parsed else None)
     if target:
         sep = "&" if "?" in target else "?"
-        resp = RedirectResponse(f"{target}{sep}ok=sheets_connected", status_code=303)
+        query = urlencode({"ok": "sheets_connected"})
+        resp = RedirectResponse(f"{target}{sep}{query}", status_code=303)
     else:
         resp = _back("/ui/settings", ok="sheets_connected")
     resp.delete_cookie(STATE_COOKIE)

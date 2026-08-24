@@ -18,12 +18,10 @@ import json
 import os
 import secrets
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
-
-# Allow OAuth over plain HTTP for localhost development.
-# oauthlib mandates HTTPS by default; this env-var is the official escape hatch.
-# TODO: gate behind a DEBUG / ENVIRONMENT check before deploying over HTTPS.
-os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
+from urllib.parse import urlparse
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
@@ -53,15 +51,45 @@ def scopes(provider: str) -> list[str]:
     return [f"https://www.googleapis.com/auth/{s}" for s in SCOPES[provider]]
 
 
-def build_flow(provider: str, redirect_uri: str) -> InstalledAppFlow:
-    return InstalledAppFlow.from_client_secrets_file(
-        CLIENT_SECRET_PATH,
-        scopes=scopes(provider),
-        redirect_uri=redirect_uri,
-    )
+_LOOPBACK_HOSTS = frozenset(("localhost", "127.0.0.1", "::1"))
 
 
-def authorization_url(flow: InstalledAppFlow, state_token: str) -> tuple[str, str | None]:
+def _is_local_http(uri: str) -> bool:
+    parsed = urlparse(uri)
+    return parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS
+
+
+@contextmanager
+def _oauth_transport(uri: str, *, allow_insecure: bool) -> Iterator[None]:
+    """Temporarily enable oauthlib HTTP only for explicitly allowed dev loopback."""
+    previous = os.environ.pop("OAUTHLIB_INSECURE_TRANSPORT", None)
+    if allow_insecure and _is_local_http(uri):
+        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+    try:
+        yield
+    finally:
+        os.environ.pop("OAUTHLIB_INSECURE_TRANSPORT", None)
+        if previous is not None:
+            os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = previous
+
+
+def build_flow(
+    provider: str, redirect_uri: str, *, allow_insecure_transport: bool = False
+) -> InstalledAppFlow:
+    with _oauth_transport(redirect_uri, allow_insecure=allow_insecure_transport):
+        return InstalledAppFlow.from_client_secrets_file(
+            CLIENT_SECRET_PATH,
+            scopes=scopes(provider),
+            redirect_uri=redirect_uri,
+        )
+
+
+def authorization_url(
+    flow: InstalledAppFlow,
+    state_token: str,
+    *,
+    allow_insecure_transport: bool = False,
+) -> tuple[str, str | None]:
     """Build the Google consent URL. `access_type=offline&prompt=consent` guarantees
     a fresh consent and a reusable refresh token every time (the user's requirement).
 
@@ -69,12 +97,22 @@ def authorization_url(flow: InstalledAppFlow, state_token: str) -> tuple[str, st
     PKCE support and **must** be persisted (e.g. in the state cookie) so the
     callback can pass it back during the token exchange.
     """
-    url, _state = flow.authorization_url(access_type="offline", prompt="consent", state=state_token)
+    with _oauth_transport(
+        str(getattr(flow, "redirect_uri", "")), allow_insecure=allow_insecure_transport
+    ):
+        url, _state = flow.authorization_url(
+            access_type="offline", prompt="consent", state=state_token
+        )
     return str(url), flow.code_verifier
 
 
 def exchange(
-    flow: InstalledAppFlow, callback_url: str, state_token: str, code_verifier: str | None = None
+    flow: InstalledAppFlow,
+    callback_url: str,
+    state_token: str,
+    code_verifier: str | None = None,
+    *,
+    allow_insecure_transport: bool = False,
 ) -> Any:
     """Trade the authorization code in `callback_url` for credentials. Validates
     the echoed `state` against the flow's state and refuses mismatches.
@@ -85,7 +123,8 @@ def exchange(
     """
     if code_verifier:
         flow.code_verifier = code_verifier
-    creds = flow.fetch_token(authorization_response=callback_url, state=state_token)
+    with _oauth_transport(callback_url, allow_insecure=allow_insecure_transport):
+        creds = flow.fetch_token(authorization_response=callback_url, state=state_token)
     return creds
 
 

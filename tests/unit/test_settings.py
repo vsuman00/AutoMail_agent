@@ -3,7 +3,9 @@ signed OAuth state cookie, sheet-link parsing, safe redirect target, and the
 live-verify error mapping. DB-backed paths live in tests/integration/test_settings.py.
 """
 
+import os
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import pytest
 from googleapiclient.errors import HttpError
@@ -20,6 +22,54 @@ from app.services.integrations import IntegrationError
 from app.sync.google_sheets import extract_spreadsheet_id
 
 MASTER = b"k" * 32
+
+
+def test_insecure_oauth_transport_is_dev_loopback_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.oauth import _oauth_transport
+
+    monkeypatch.delenv("OAUTHLIB_INSECURE_TRANSPORT", raising=False)
+    with _oauth_transport("http://localhost:8000/callback", allow_insecure=True):
+        assert os.environ["OAUTHLIB_INSECURE_TRANSPORT"] == "1"
+    assert "OAUTHLIB_INSECURE_TRANSPORT" not in os.environ
+
+    with _oauth_transport("http://localhost:8000/callback", allow_insecure=False):
+        assert "OAUTHLIB_INSECURE_TRANSPORT" not in os.environ
+
+
+def test_oauth_cookie_and_errors_are_safe() -> None:
+    from fastapi import Request
+    from starlette.responses import RedirectResponse
+
+    from app.api.routes.ui_settings import _cookie, _oauth_error, _secure_oauth_cookie
+
+    assert _oauth_error(IntegrationError("gmail_error:provider secret")) == "oauth_exchange_failed"
+    assert _oauth_error(IntegrationError("no_refresh_token:details")) == "no_refresh_token"
+    assert _oauth_error(IntegrationError("invalid_or_expired_auth_state")) == (
+        "invalid_or_expired_auth_state"
+    )
+
+    def request_for(url: str) -> Request:
+        parsed = urlparse(url)
+        return Request(
+            {
+                "type": "http",
+                "method": "GET",
+                "path": "/",
+                "headers": [],
+                "scheme": parsed.scheme,
+                "server": (parsed.hostname, parsed.port or 80),
+                "client": ("127.0.0.1", 1234),
+                "root_path": "",
+            }
+        )
+
+    assert _secure_oauth_cookie(request_for("http://localhost/")) is False
+    assert _secure_oauth_cookie(request_for("https://localhost/")) is True
+    assert _secure_oauth_cookie(request_for("http://automail.example/")) is True
+
+    response = _cookie(RedirectResponse("https://accounts.google.com"), "state", secure=True)
+    cookie = response.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Secure" in cookie
 
 
 # ------------------------------------------------------------ state cookie

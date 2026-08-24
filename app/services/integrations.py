@@ -126,15 +126,16 @@ def gmail_connect(
     """Returns (state_token, google_authorization_url)."""
     redirect_uri = f"{base_url}/ui/settings/gmail/oauth/redirect"
     master = resolve_master_key(env=settings.env)
-    flow = build_flow(GMAIL, redirect_uri)
+    allow_insecure = settings.env == "dev"
+    flow = build_flow(GMAIL, redirect_uri, allow_insecure_transport=allow_insecure)
     # Build the auth URL first — this generates the PKCE code_verifier on the flow.
     # We use a temporary state; the real HMAC-signed state (with verifier) replaces it.
     tmp_state = "tmp"
-    url, code_verifier = authorization_url(flow, tmp_state)
+    url, code_verifier = authorization_url(flow, tmp_state, allow_insecure_transport=allow_insecure)
     # Now create the signed state with the code_verifier baked in.
     state_token = make_state(master, GMAIL, return_path=return_path, code_verifier=code_verifier)
     # Re-generate the URL with the real state token.
-    url, _cv = authorization_url(flow, state_token)
+    url, _cv = authorization_url(flow, state_token, allow_insecure_transport=allow_insecure)
     return state_token, url
 
 
@@ -152,8 +153,15 @@ async def complete_gmail(
         raise IntegrationError("invalid_or_expired_auth_state")
     code_verifier = parsed[2]
     redirect_uri = f"{base_url}/ui/settings/gmail/oauth/redirect"
-    flow = build_flow(GMAIL, redirect_uri)
-    creds = exchange(flow, callback_url, state_token, code_verifier=code_verifier)
+    allow_insecure = settings.env == "dev"
+    flow = build_flow(GMAIL, redirect_uri, allow_insecure_transport=allow_insecure)
+    creds = exchange(
+        flow,
+        callback_url,
+        state_token,
+        code_verifier=code_verifier,
+        allow_insecure_transport=allow_insecure,
+    )
     if not getattr(creds, "refresh_token", None):
         raise IntegrationError("no_refresh_token")
     keyring.set_password(KEYRING_SERVICE, KEYRING_GMAIL_ITEM, creds.refresh_token)
@@ -198,14 +206,15 @@ def sheets_connect(
 ) -> tuple[str, str]:
     redirect_uri = f"{base_url}/ui/settings/google_sheets/oauth/redirect"
     master = resolve_master_key(env=settings.env)
-    flow = build_flow(SHEETS, redirect_uri)
+    allow_insecure = settings.env == "dev"
+    flow = build_flow(SHEETS, redirect_uri, allow_insecure_transport=allow_insecure)
     # Build the auth URL first — this generates the PKCE code_verifier on the flow.
     tmp_state = "tmp"
-    url, code_verifier = authorization_url(flow, tmp_state)
+    url, code_verifier = authorization_url(flow, tmp_state, allow_insecure_transport=allow_insecure)
     # Now create the signed state with the code_verifier baked in.
     state_token = make_state(master, SHEETS, return_path=return_path, code_verifier=code_verifier)
     # Re-generate the URL with the real state token.
-    url, _cv = authorization_url(flow, state_token)
+    url, _cv = authorization_url(flow, state_token, allow_insecure_transport=allow_insecure)
     return state_token, url
 
 
@@ -223,8 +232,15 @@ async def complete_sheets(
         raise IntegrationError("invalid_or_expired_auth_state")
     code_verifier = parsed[2]
     redirect_uri = f"{base_url}/ui/settings/google_sheets/oauth/redirect"
-    flow = build_flow(SHEETS, redirect_uri)
-    creds = exchange(flow, callback_url, state_token, code_verifier=code_verifier)
+    allow_insecure = settings.env == "dev"
+    flow = build_flow(SHEETS, redirect_uri, allow_insecure_transport=allow_insecure)
+    creds = exchange(
+        flow,
+        callback_url,
+        state_token,
+        code_verifier=code_verifier,
+        allow_insecure_transport=allow_insecure,
+    )
     if not getattr(creds, "refresh_token", None):
         raise IntegrationError("no_refresh_token")
     keyring.set_password(KEYRING_SERVICE, KEYRING_SHEETS_ITEM, creds.refresh_token)

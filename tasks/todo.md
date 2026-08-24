@@ -92,6 +92,8 @@ race-safe invariant and explicit immutable draft-revision semantics.
 
 ### T04: Make OAuth transport environment-safe
 
+Status: complete in the current implementation slice; OAuth transport, cookie attributes, callback redaction and return-target tests pass.
+
 **Description:** Restrict insecure OAuth transport to local development and issue secure
 OAuth state cookies in TLS environments.
 
