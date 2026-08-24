@@ -53,6 +53,7 @@ class Operation(Base):
     target_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
     target_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(200))
+    request_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
     state: Mapped[str] = mapped_column(String(20), default="queued", index=True)
     current_step: Mapped[str | None] = mapped_column(String(100), nullable=True)
     progress_done: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

@@ -201,6 +201,8 @@ renewal loop into long-running handlers.
 
 ### T08: Complete the durable operation contract
 
+Status: complete in the current implementation slice; concurrent idempotency, request-hash conflict, lifecycle, cursor and full regression tests pass.
+
 **Description:** Make operation creation concurrency-safe and define request hashes,
 stable errors, terminal progress behavior and API acceptance semantics.
 

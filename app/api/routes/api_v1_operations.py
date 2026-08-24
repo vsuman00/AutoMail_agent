@@ -9,7 +9,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.routes.ui import Db
 from app.db.models.operations import Operation
@@ -33,11 +33,12 @@ ContextDep = Annotated[WorkspaceContext, Depends(_workspace_context)]
 
 
 class CreateOperationBody(BaseModel):
-    op_type: str
-    idempotency_key: str
+    op_type: str = Field(min_length=1, max_length=60)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    request_hash: str | None = Field(default=None, min_length=64, max_length=64)
     target_type: str | None = None
     target_id: uuid.UUID | None = None
-    progress_total: int | None = None
+    progress_total: int | None = Field(default=None, ge=0)
 
 
 def _serialize(op: Operation) -> dict[str, Any]:
@@ -58,28 +59,47 @@ def _serialize(op: Operation) -> dict[str, Any]:
 
 @router.get("/operations")
 async def list_operations(
-    db: Db, context: ContextDep, state: str | None = None, limit: int = 50, offset: int = 0
-) -> list[dict[str, Any]]:
-    ops = await operation_service.list_operations(
-        db, context, state=state, limit=limit, offset=offset
-    )
-    return [_serialize(op) for op in ops]
+    db: Db,
+    context: ContextDep,
+    state: str | None = None,
+    limit: int = 50,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    bounded_limit = min(max(limit, 1), 200)
+    try:
+        ops = await operation_service.list_operations(
+            db, context, state=state, limit=bounded_limit + 1, cursor=cursor
+        )
+    except operation_service.OperationCursorError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    has_next = len(ops) > bounded_limit
+    items = ops[:bounded_limit]
+    return {
+        "version": "v1",
+        "items": [_serialize(op) for op in items],
+        "next_cursor": operation_service.encode_operation_cursor(items[-1]) if has_next else None,
+    }
 
 
-@router.post("/operations", status_code=201)
+@router.post("/operations", status_code=202)
 async def create_operation(
     db: Db, context: ContextDep, body: CreateOperationBody
 ) -> dict[str, Any]:
-    op, created = await operation_service.create_operation(
-        db,
-        context,
-        op_type=body.op_type[:60],
-        idempotency_key=body.idempotency_key[:200],
-        target_type=body.target_type,
-        target_id=body.target_id,
-        progress_total=body.progress_total,
-        actor=f"principal:{context.principal_id}",
-    )
+    try:
+        op, created = await operation_service.create_operation(
+            db,
+            context,
+            op_type=body.op_type,
+            idempotency_key=body.idempotency_key,
+            request_hash=body.request_hash,
+            target_type=body.target_type,
+            target_id=body.target_id,
+            progress_total=body.progress_total,
+            actor=f"principal:{context.principal_id}",
+        )
+    except operation_service.OperationConflict as exc:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     await db.commit()
     return {**_serialize(op), "_created": created}
 
