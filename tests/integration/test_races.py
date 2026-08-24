@@ -119,6 +119,28 @@ async def _due(db, ctx, clock) -> FollowupSchedule:
     return schedule
 
 
+async def _approve_due_followup(db, ctx, provider, fernet, clock) -> None:
+    with pytest.raises(send_orchestrator.FollowupApprovalRequired):
+        await send_orchestrator.execute_followup_send(
+            db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
+        )
+    draft = await db.scalar(
+        select(MessageDraft).where(
+            MessageDraft.outreach_id == ctx.outreach.id, MessageDraft.stage == "followup_1"
+        )
+    )
+    assert draft is not None
+    await approval_service.decide(
+        db,
+        draft=draft,
+        outreach=ctx.outreach,
+        decision="approved",
+        decided_by="user:owner",
+        clock=clock,
+    )
+    await db.commit()
+
+
 async def test_reply_while_due_followup_never_sends(db, base, fernet, pepper, clock) -> None:
     ctx, provider, conn = await _sent_with_followup(db, base, fernet, pepper, clock)
     schedule = await _due(db, ctx, clock)
@@ -145,6 +167,7 @@ async def test_reply_while_due_followup_never_sends(db, base, fernet, pepper, cl
 async def test_reply_after_followup_sent_keeps_truth(db, base, fernet, pepper, clock) -> None:
     ctx, provider, conn = await _sent_with_followup(db, base, fernet, pepper, clock)
     schedule = await _due(db, ctx, clock)
+    await _approve_due_followup(db, ctx, provider, fernet, clock)
     attempt = await send_orchestrator.execute_followup_send(
         db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
     )

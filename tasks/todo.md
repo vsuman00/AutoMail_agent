@@ -262,19 +262,22 @@ checks as separate mandatory CI jobs with retained evidence.
 
 ### T10: Require approval for each follow-up draft
 
+**Status:** Complete in the current implementation slice; follow-up drafts are materialized
+before provider execution and require a distinct content-hash approval.
+
 **Description:** Materialize follow-up drafts before scheduling and require a distinct
 content-hash approval before each follow-up send.
 
 **Acceptance criteria:**
 
-- [ ] No follow-up provider call occurs without an unexpired approval for exact content.
-- [ ] Reply, bounce, unsubscribe or content change invalidates/cancels the send.
-- [ ] UI/API expose review state and advertise only implemented, tested follow-up stages.
+- [x] No follow-up provider call occurs without an unexpired approval for exact content.
+- [x] Reply, bounce, unsubscribe or content change invalidates/cancels the send.
+- [x] UI/API expose review state and advertise only implemented, tested follow-up stages.
 
 **Verification:**
 
-- [ ] Focused scheduler, race and approval tests pass.
-- [ ] Manual flow demonstrates initial approval does not authorize follow-up content.
+- [x] Focused scheduler, race and approval tests pass.
+- [x] Integration flow demonstrates initial approval does not authorize follow-up content.
 
 **Dependencies:** T03, T05
 

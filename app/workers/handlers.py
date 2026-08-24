@@ -351,6 +351,10 @@ async def handle_followup(
             ),  # D23: staging follow-ups respect the allowlist too
             lease_check=lease_check,
         )
+    except send_orchestrator.FollowupApprovalRequired:
+        # Draft creation is a successful queue operation. The reviewer will
+        # enqueue the approval-bound send job after deciding.
+        return
     except (send_orchestrator.GateError, send_orchestrator.UnknownOutcomeError) as exc:
         raise PermanentJobError(str(exc)) from exc
     # RateLimitExceeded propagates: the runner requeues per Retry-After / next window.

@@ -37,7 +37,7 @@ from app.db.models import (
     UserAccount,
 )
 from app.domain import audit
-from app.services import approval_service, import_service
+from app.services import approval_service, followup_service, import_service
 from app.services.approval_service import ApprovalError
 
 router = APIRouter(tags=["api-v1"])
@@ -70,7 +70,7 @@ async def dashboard_stats(db: Db) -> dict[str, int]:
             await db.scalar(
                 select(func.count())
                 .select_from(Outreach)
-                .where(Outreach.state == "READY_FOR_REVIEW")
+                .where(Outreach.state.in_(["READY_FOR_REVIEW", "FOLLOWUP_READY_FOR_REVIEW"]))
             )
             or 0
         ),
@@ -156,7 +156,16 @@ async def review_queue(request: Request, db: Db) -> dict[str, Any]:
             .join(Outreach, MessageDraft.outreach_id == Outreach.id)
             .join(CampaignContact, Outreach.campaign_contact_id == CampaignContact.id)
             .join(Contact, CampaignContact.contact_id == Contact.id)
-            .where(Outreach.state.in_(["READY_FOR_REVIEW", "APPROVED"]))
+            .where(
+                Outreach.state.in_(
+                    [
+                        "READY_FOR_REVIEW",
+                        "APPROVED",
+                        "FOLLOWUP_READY_FOR_REVIEW",
+                        "FOLLOWUP_APPROVED",
+                    ]
+                )
+            )
             .order_by(MessageDraft.created_at.desc())
         )
     ).all()
@@ -227,6 +236,14 @@ async def draft_decision(
             clock=request.app.state.clock,
             note=body.note or None,
         )
+        if body.decision == "approved" and draft.stage in followup_service.IMPLEMENTED_STAGES:
+            await followup_service.enqueue_approved_job(
+                db,
+                outreach_id=outreach.id,
+                stage=draft.stage,
+                draft_id=draft.id,
+                run_at=request.app.state.clock.now(),
+            )
     except ApprovalError as exc:
         # already decided / wrong state — the HTML UI treats this as a no-op; the
         # JSON API reports it so the frontend can refresh the queue.

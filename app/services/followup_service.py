@@ -2,8 +2,10 @@
 on reply/DSN/unsubscribe, final preflight before send."""
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
@@ -12,6 +14,7 @@ from app.db.models import (
     CampaignContact,
     Contact,
     FollowupSchedule,
+    Job,
     Outreach,
     SendingIdentity,
 )
@@ -21,6 +24,38 @@ from app.domain.states import FollowupState, OutreachState
 
 class FollowupError(RuntimeError):
     pass
+
+
+IMPLEMENTED_STAGES = frozenset({"followup_1"})
+
+
+async def enqueue_approved_job(
+    session: AsyncSession,
+    *,
+    outreach_id: uuid.UUID,
+    stage: str,
+    draft_id: uuid.UUID,
+    run_at: datetime,
+) -> None:
+    """Queue exactly one send attempt for an approved, reviewed follow-up draft."""
+    if stage not in IMPLEMENTED_STAGES:
+        raise FollowupError(f"unsupported_stage:{stage}")
+    await session.execute(
+        pg_insert(Job)
+        .values(
+            queue="followup",
+            payload={
+                "outreach_id": str(outreach_id),
+                "stage": stage,
+                "draft_id": str(draft_id),
+            },
+            idempotency_key=f"job:followup:{outreach_id}:{stage}:draft:{draft_id}",
+            correlation_id=outreach_id,
+            run_at=run_at,
+            visible_at=run_at,
+        )
+        .on_conflict_do_nothing(index_elements=["idempotency_key"])
+    )
 
 
 async def schedule_followup(

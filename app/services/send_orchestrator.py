@@ -51,6 +51,10 @@ class GateError(RuntimeError):
     """Permanent gate failure — dead-letter immediately, never auto-retry."""
 
 
+class FollowupApprovalRequired(RuntimeError):
+    """The follow-up draft was materialized and must be reviewed before sending."""
+
+
 class UnknownOutcomeError(RuntimeError):
     """ADR-007: crash after gate — requires reconciliation, never blind retry."""
 
@@ -391,11 +395,13 @@ async def execute_followup_send(
     recipient_allowlist: frozenset[str] | None = None,
     lease_check: Callable[[], Awaitable[None]] | None = None,
 ) -> SendAttempt:
-    """Follow-up gate (ARCH §11.3). Follow-ups are pre-authorized by the campaign's
-    follow-up policy (linted template + delay + max count) — there is NO per-draft
-    human approval. Race safety: the outreach must still be PROVIDER_ACCEPTED; if a
-    reply/bounce/unsubscribe landed first, the plan is cancelled and the job
-    dead-letters instead of sending into a dead thread."""
+    """Follow-up gate (ARCH §11.3) with a distinct review/approval boundary.
+
+    The first due-job execution materializes the immutable follow-up draft and
+    returns for human review. Only a matching, unexpired approval can cross the
+    provider side-effect boundary. Race safety still requires the outreach to be
+    accepting follow-ups and the schedule to remain active.
+    """
     outreach = await session.scalar(
         select(Outreach).where(Outreach.id == outreach_id).with_for_update()
     )
@@ -414,7 +420,11 @@ async def execute_followup_send(
     followup = await followup_service.active_followup(session, outreach.id)
     if followup is None:
         raise GateError("no_due_followup")
-    if outreach.state != OutreachState.PROVIDER_ACCEPTED:
+    if outreach.state not in (
+        OutreachState.PROVIDER_ACCEPTED,
+        OutreachState.FOLLOWUP_READY_FOR_REVIEW,
+        OutreachState.FOLLOWUP_APPROVED,
+    ):
         # Lost the race with the inbound worker (reply/bounce/unsubscribe).
         await followup_service.cancel_all(
             session, outreach.id, FollowupState.CANCELLED_REPLY, "system:worker:followup"
@@ -472,6 +482,106 @@ async def execute_followup_send(
         await session.commit()
         raise GateError("followup_limit_reached")
 
+    draft = await session.scalar(
+        select(MessageDraft)
+        .where(MessageDraft.outreach_id == outreach.id, MessageDraft.stage == followup.stage)
+        .order_by(MessageDraft.created_at.desc())
+        .limit(1)
+    )
+    approval = (
+        await session.scalar(select(Approval).where(Approval.draft_id == draft.id))
+        if draft is not None
+        else None
+    )
+
+    if draft is None:
+        # Same rendering context as drafting_service.generate_draft. This first
+        # pass deliberately does not consume a rate token or create an attempt.
+        profile = await session.scalar(
+            select(CandidateProfile).where(CandidateProfile.user_id == identity.user_id)
+        )
+        claim = (
+            await session.scalar(
+                select(CandidateClaim)
+                .where(
+                    CandidateClaim.profile_id == profile.id,
+                    CandidateClaim.status == "active",
+                    CandidateClaim.verified_by_user.is_(True),
+                )
+                .order_by(CandidateClaim.created_at)
+                .limit(1)
+            )
+            if profile is not None
+            else None
+        )
+        company = await session.get(Company, contact.company_id) if contact.company_id else None
+        values = {
+            "recipient_first_name": _first_name(contact.display_name),
+            "recipient_name": contact.display_name or "there",
+            "company_name": company.name if company else "your team",
+            "role_title": contact.job_title or "the role",
+            "sender_name": identity.display_name,
+            "sender_headline": profile.headline if profile else "",
+            "claim_sentence": claim.claim_text if claim else "",
+            "sender_address": decrypt_str(fernet, identity.physical_postal_address_enc or ""),
+            "opt_out_line": OPT_OUT_LINE,
+        }
+        subject = render_template(followup_template.subject_tpl, values)
+        body = render_template(followup_template.body_tpl, values)
+        draft = MessageDraft(
+            outreach_id=outreach.id,
+            stage=followup.stage,
+            subject_enc=encrypt_str(fernet, subject),
+            body_enc=encrypt_str(fernet, body),
+            content_hash=content_hash(
+                subject=subject,
+                body=body,
+                attachment_ids=[],
+                sender=sender,
+                recipient=recipient,
+            ),
+            origin="deterministic",
+            qa_status="passed",
+            warnings=[],
+        )
+        session.add(draft)
+        outreach.state = OutreachState.FOLLOWUP_READY_FOR_REVIEW
+        await session.flush()
+        await audit.record(
+            session,
+            actor="system:worker:followup",
+            action="followup.draft_ready_for_review",
+            entity_type="message_draft",
+            entity_id=draft.id,
+            correlation={"outreach_id": str(outreach.id)},
+            detail={"stage": followup.stage, "content_hash": draft.content_hash},
+        )
+        await session.commit()
+        raise FollowupApprovalRequired("followup_approval_required")
+
+    if approval is None or approval.decision != "approved":
+        if approval is not None and approval.decision == "rejected":
+            raise GateError("followup_draft_rejected")
+        raise FollowupApprovalRequired("followup_approval_required")
+    if outreach.state != OutreachState.FOLLOWUP_APPROVED:
+        raise FollowupApprovalRequired("followup_approval_required")
+    if approval.expires_at <= now:
+        raise GateError("approval_expired")
+
+    subject = decrypt_str(fernet, draft.subject_enc)
+    body = decrypt_str(fernet, draft.body_enc)
+    recomputed = content_hash(
+        subject=subject,
+        body=body,
+        attachment_ids=[],
+        sender=sender,
+        recipient=recipient,
+    )
+    if recomputed != approval.content_hash or draft.content_hash != approval.content_hash:
+        raise GateError("content_hash_mismatch")
+    if draft.qa_status.startswith("rejected"):
+        raise GateError("draft_qa_rejected")
+
     buckets = ratelimit.bucket_keys(
         identity_id=identity.id,
         identity_capacity=ratelimit.identity_daily_capacity(
@@ -487,65 +597,14 @@ async def execute_followup_send(
     ok, remaining = await ratelimit.consume_tokens(session, buckets)
     if not ok:
         raise RateLimitExceeded("daily cap reached — requeue next window")
-
-    # Same rendering context as drafting_service.generate_draft
-    profile = await session.scalar(
-        select(CandidateProfile).where(CandidateProfile.user_id == identity.user_id)
-    )
-    claim = (
-        await session.scalar(
-            select(CandidateClaim)
-            .where(
-                CandidateClaim.profile_id == profile.id,
-                CandidateClaim.status == "active",
-                CandidateClaim.verified_by_user.is_(True),
-            )
-            .order_by(CandidateClaim.created_at)
-            .limit(1)
-        )
-        if profile is not None
-        else None
-    )
-    company = await session.get(Company, contact.company_id) if contact.company_id else None
-    values = {
-        "recipient_first_name": _first_name(contact.display_name),
-        "recipient_name": contact.display_name or "there",
-        "company_name": company.name if company else "your team",
-        "role_title": contact.job_title or "the role",
-        "sender_name": identity.display_name,
-        "sender_headline": profile.headline if profile else "",
-        "claim_sentence": claim.claim_text if claim else "",
-        "sender_address": decrypt_str(fernet, identity.physical_postal_address_enc or ""),
-        "opt_out_line": OPT_OUT_LINE,
-    }
-    subject = render_template(followup_template.subject_tpl, values)
-    body = render_template(followup_template.body_tpl, values)
-
-    session.add(
-        MessageDraft(
-            outreach_id=outreach.id,
-            stage="followup_1",
-            subject_enc=encrypt_str(fernet, subject),
-            body_enc=encrypt_str(fernet, body),
-            content_hash=content_hash(
-                subject=subject,
-                body=body,
-                attachment_ids=[],
-                sender=sender,
-                recipient=recipient,
-            ),
-            origin="deterministic",
-            qa_status="passed",
-            warnings=[],
-        )
-    )
     attempt = SendAttempt(
         outreach_id=outreach.id,
         stage="followup_1",
         idempotency_key=f"followup_1:{outreach.id}",
         gate_snapshot={
             "checks": [
-                "followup_authorized",
+                "followup_approval_valid",
+                "followup_hash_match",
                 "not_suppressed",
                 "controls_clear",
                 "campaign_running",

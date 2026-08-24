@@ -4,10 +4,10 @@ exactly once; not-found after retries → PROVIDER_REJECTED (never blind retry).
 import pytest
 from sqlalchemy import select
 
-from app.db.models import DeliveryEvent, Job, SendAttempt
+from app.db.models import DeliveryEvent, Job, MessageDraft, SendAttempt
 from app.domain.states import FollowupState
 from app.providers.fake import FakeProvider
-from app.services import followup_service, reconcile_service, send_orchestrator
+from app.services import approval_service, followup_service, reconcile_service, send_orchestrator
 from app.services.send_orchestrator import UnknownOutcomeError
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import advance_to_sendable
@@ -87,6 +87,30 @@ async def test_followup_provider_exception_also_reconciles(db, base, fernet, pep
     )
     assert schedule is not None
     schedule.state = FollowupState.DUE
+    await db.commit()
+
+    with pytest.raises(send_orchestrator.FollowupApprovalRequired):
+        await send_orchestrator.execute_followup_send(
+            db,
+            outreach_id=ctx.outreach.id,
+            provider=accepted_provider,
+            fernet=fernet,
+            clock=clock,
+        )
+    draft = await db.scalar(
+        select(MessageDraft).where(
+            MessageDraft.outreach_id == ctx.outreach.id, MessageDraft.stage == "followup_1"
+        )
+    )
+    assert draft is not None
+    await approval_service.decide(
+        db,
+        draft=draft,
+        outreach=ctx.outreach,
+        decision="approved",
+        decided_by="user:owner",
+        clock=clock,
+    )
     await db.commit()
 
     with pytest.raises(UnknownOutcomeError, match="provider_outcome_unknown"):

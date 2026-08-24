@@ -147,7 +147,7 @@ Phase F: production and enterprise
 
 ### Phase C: Complete Personal Workflow
 
-- [ ] T10 Require approval for every follow-up draft.
+- [x] T10 Require approval for every follow-up draft.
 - [ ] T11 Publish and enforce the PDF attachment capability contract.
 - [ ] T12 Store, scan, encrypt and bind reviewed PDF versions.
 - [ ] T13 Deliver and reconcile the exact approved PDF through Gmail.

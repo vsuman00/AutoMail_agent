@@ -2,14 +2,17 @@
 RFC threading headers, cancelled by reply, and the reply/follow-up race decided
 by the gate — a DUE follow-up never sends into a thread that already replied."""
 
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import select
 
-from app.db.models import FollowupSchedule, ProviderConnection
+from app.core.crypto import encrypt_str
+from app.db.models import FollowupSchedule, MessageDraft, ProviderConnection
 from app.domain.states import FollowupState, OutreachState
 from app.providers.fake import FakeProvider, make_inbound
-from app.services import followup_service, inbound_service, send_orchestrator
-from app.services.send_orchestrator import GateError
+from app.services import approval_service, followup_service, inbound_service, send_orchestrator
+from app.services.send_orchestrator import FollowupApprovalRequired, GateError
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import advance_to_sendable
 
@@ -46,6 +49,32 @@ async def _make_due(db, schedule: FollowupSchedule, clock) -> None:
     await db.commit()
 
 
+async def _materialize_followup_draft(db, ctx, provider, fernet, clock) -> MessageDraft:
+    with pytest.raises(FollowupApprovalRequired):
+        await send_orchestrator.execute_followup_send(
+            db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
+        )
+    draft = await db.scalar(
+        select(MessageDraft).where(
+            MessageDraft.outreach_id == ctx.outreach.id, MessageDraft.stage == "followup_1"
+        )
+    )
+    assert draft is not None
+    return draft
+
+
+async def _approve_followup(db, ctx, draft, clock) -> None:
+    await approval_service.decide(
+        db,
+        draft=draft,
+        outreach=ctx.outreach,
+        decision="approved",
+        decided_by="test:user",
+        clock=clock,
+    )
+    await db.commit()
+
+
 async def test_followup_scheduled_on_accept(db, base, fernet, pepper, clock) -> None:
     ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
     await _enable_followups(db, ctx, base)
@@ -63,6 +92,10 @@ async def test_followup_sends_in_thread(db, base, fernet, pepper, clock) -> None
     provider = await _send_initial(db, ctx, fernet, clock)
     schedule = await _schedule(db, ctx.outreach.id)
     await _make_due(db, schedule, clock)
+    draft = await _materialize_followup_draft(db, ctx, provider, fernet, clock)
+    assert len(provider.calls) == 1
+    assert ctx.outreach.state == OutreachState.FOLLOWUP_READY_FOR_REVIEW
+    await _approve_followup(db, ctx, draft, clock)
     attempt = await send_orchestrator.execute_followup_send(
         db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
     )
@@ -77,6 +110,41 @@ async def test_followup_sends_in_thread(db, base, fernet, pepper, clock) -> None
     assert ctx.outreach.state == OutreachState.PROVIDER_ACCEPTED
     await db.refresh(schedule)
     assert schedule.state == FollowupState.SENT
+
+
+async def test_followup_tamper_after_approval_never_sends(db, base, fernet, pepper, clock) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    await _enable_followups(db, ctx, base)
+    provider = await _send_initial(db, ctx, fernet, clock)
+    schedule = await _schedule(db, ctx.outreach.id)
+    await _make_due(db, schedule, clock)
+    draft = await _materialize_followup_draft(db, ctx, provider, fernet, clock)
+    await _approve_followup(db, ctx, draft, clock)
+    draft.body_enc = encrypt_str(fernet, "tampered follow-up")
+    await db.commit()
+
+    with pytest.raises(GateError, match="content_hash_mismatch"):
+        await send_orchestrator.execute_followup_send(
+            db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
+        )
+    assert len(provider.calls) == 1
+
+
+async def test_followup_expired_approval_never_sends(db, base, fernet, pepper, clock) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    await _enable_followups(db, ctx, base)
+    provider = await _send_initial(db, ctx, fernet, clock)
+    schedule = await _schedule(db, ctx.outreach.id)
+    await _make_due(db, schedule, clock)
+    draft = await _materialize_followup_draft(db, ctx, provider, fernet, clock)
+    await _approve_followup(db, ctx, draft, clock)
+    clock.advance(timedelta(days=15))
+
+    with pytest.raises(GateError, match="approval_expired"):
+        await send_orchestrator.execute_followup_send(
+            db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
+        )
+    assert len(provider.calls) == 1
 
 
 async def test_reply_cancels_followup(db, base, fernet, pepper, clock) -> None:

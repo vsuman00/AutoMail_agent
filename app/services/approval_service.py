@@ -9,9 +9,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import Clock
-from app.db.models import Approval, MessageDraft, Outreach
+from app.db.models import Approval, FollowupSchedule, MessageDraft, Outreach
 from app.domain import audit
-from app.domain.states import OutreachState
+from app.domain.states import FollowupState, OutreachState
 from app.services.drafting_service import MAX_DRAFTS_PER_OUTREACH
 
 APPROVAL_TTL = timedelta(days=14)
@@ -37,8 +37,26 @@ async def decide(
             raise ApprovalError("approval_conflict")
         return existing  # repeated identical decision is an idempotent no-op
 
-    if outreach.state != OutreachState.READY_FOR_REVIEW:
+    is_followup = draft.stage == "followup_1"
+    expected_state = (
+        OutreachState.FOLLOWUP_READY_FOR_REVIEW if is_followup else OutreachState.READY_FOR_REVIEW
+    )
+    if outreach.state != expected_state:
         raise ApprovalError(f"outreach not reviewable in state {outreach.state}")
+    followup = (
+        await session.scalar(
+            select(FollowupSchedule).where(
+                FollowupSchedule.outreach_id == outreach.id,
+                FollowupSchedule.stage == draft.stage,
+            )
+        )
+        if is_followup
+        else None
+    )
+    if is_followup and (
+        followup is None or followup.state not in (FollowupState.DUE, FollowupState.CLAIMED)
+    ):
+        raise ApprovalError("followup_no_longer_pending")
 
     approval_id = uuid.uuid4()
     expires_at = clock.now() + APPROVAL_TTL
@@ -69,7 +87,19 @@ async def decide(
     assert approval is not None
     # The insert above is the race-safe ownership decision. Only its winner
     # transitions the outreach and emits the approval audit event.
-    outreach.state = OutreachState.APPROVED if decision == "approved" else OutreachState.REJECTED
+    if is_followup:
+        if decision == "approved":
+            outreach.state = OutreachState.FOLLOWUP_APPROVED
+        else:
+            assert followup is not None
+            followup.state = FollowupState.CANCELLED_MANUAL
+            followup.claimed_by = None
+            followup.lease_expires_at = None
+            outreach.state = OutreachState.PROVIDER_ACCEPTED
+    else:
+        outreach.state = (
+            OutreachState.APPROVED if decision == "approved" else OutreachState.REJECTED
+        )
     await audit.record(
         session,
         actor=decided_by,

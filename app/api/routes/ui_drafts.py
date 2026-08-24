@@ -20,7 +20,7 @@ from app.db.models import (
     Outreach,
     SendAttempt,
 )
-from app.services import approval_service
+from app.services import approval_service, followup_service
 from app.services.approval_service import ApprovalError
 
 router = APIRouter(tags=["ui-drafts"])
@@ -38,7 +38,16 @@ async def review_queue(request: Request, db: Db) -> HTMLResponse:
             .join(Outreach, MessageDraft.outreach_id == Outreach.id)
             .join(CampaignContact, Outreach.campaign_contact_id == CampaignContact.id)
             .join(Contact, CampaignContact.contact_id == Contact.id)
-            .where(Outreach.state.in_(["READY_FOR_REVIEW", "APPROVED"]))
+            .where(
+                Outreach.state.in_(
+                    [
+                        "READY_FOR_REVIEW",
+                        "APPROVED",
+                        "FOLLOWUP_READY_FOR_REVIEW",
+                        "FOLLOWUP_APPROVED",
+                    ]
+                )
+            )
             .order_by(MessageDraft.created_at.desc())
         )
     ).all()
@@ -114,6 +123,14 @@ async def draft_decision(
             clock=request.app.state.clock,
             note=note or None,
         )
+        if decision == "approved" and draft.stage in followup_service.IMPLEMENTED_STAGES:
+            await followup_service.enqueue_approved_job(
+                db,
+                outreach_id=outreach.id,
+                stage=draft.stage,
+                draft_id=draft.id,
+                run_at=request.app.state.clock.now(),
+            )
     except ApprovalError:
         pass  # already decided / wrong state — idempotent no-op for the UI
     await db.commit()

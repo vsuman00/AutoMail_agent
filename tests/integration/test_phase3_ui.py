@@ -14,6 +14,7 @@ from app.db.models import (
     DeadLetterItem,
     FollowupSchedule,
     Job,
+    MessageDraft,
     ProviderConnection,
     SuppressionEntry,
 )
@@ -21,7 +22,7 @@ from app.domain.states import FollowupState, OutreachState
 from app.main import create_app
 from app.providers.fake import FakeProvider, make_inbound
 from app.services import inbound_service, send_orchestrator
-from app.workers.handlers import build_handler
+from app.workers.handlers import build_handler, handle_followup
 from app.workers.runner import run_once
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import advance_to_sendable
@@ -84,6 +85,65 @@ async def _dead_letter_blocked_send(db, db_factory, base, fernet, pepper, clock)
     await db.refresh(job)
     assert job.status == "dead"
     return item
+
+
+async def test_followup_api_approval_enqueues_exact_reviewed_job(
+    db, base, fernet, pepper, clock, api
+) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    ctx.campaign.max_followups = 1
+    ctx.campaign.followup_template_version_id = base.tv.id
+    await db.commit()
+    provider = FakeProvider()
+    await send_orchestrator.execute_send(
+        db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
+    )
+    schedule = await db.scalar(
+        select(FollowupSchedule).where(FollowupSchedule.outreach_id == ctx.outreach.id)
+    )
+    assert schedule is not None
+    schedule.state = FollowupState.DUE
+    schedule.due_at = clock.now()
+    await db.commit()
+
+    with pytest.raises(send_orchestrator.FollowupApprovalRequired):
+        await send_orchestrator.execute_followup_send(
+            db, outreach_id=ctx.outreach.id, provider=provider, fernet=fernet, clock=clock
+        )
+    draft = await db.scalar(
+        select(MessageDraft).where(
+            MessageDraft.outreach_id == ctx.outreach.id, MessageDraft.stage == "followup_1"
+        )
+    )
+    assert draft is not None
+
+    review_job = Job(
+        queue="followup",
+        payload={"outreach_id": str(ctx.outreach.id), "stage": "followup_1"},
+        idempotency_key=f"review-only:{ctx.outreach.id}",
+    )
+    db.add(review_job)
+    await db.flush()
+    await handle_followup(
+        db,
+        review_job,
+        settings=Settings(env="dev", llm_mode="off", sending_enabled=True),
+        send_provider=provider,
+    )
+    assert len(provider.calls) == 1
+    await db.commit()
+
+    response = await api.post(
+        f"/api/v1/drafts/{draft.id}/decision",
+        json={"decision": "approved", "note": "reviewed follow-up"},
+    )
+    assert response.status_code == 200
+    await db.refresh(ctx.outreach)
+    assert ctx.outreach.state == OutreachState.FOLLOWUP_APPROVED
+    job_key = f"job:followup:{ctx.outreach.id}:followup_1:draft:{draft.id}"
+    job = await db.scalar(select(Job).where(Job.idempotency_key == job_key))
+    assert job is not None
+    assert job.payload["draft_id"] == str(draft.id)
 
 
 async def test_dlq_replay_reenters_policy_and_is_blocked_again(
