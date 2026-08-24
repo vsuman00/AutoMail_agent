@@ -47,7 +47,7 @@ async def api(api_app: FastAPI) -> AsyncClient:
 def _send_handler(settings: Settings):
     return build_handler(
         "send",
-        settings,
+        settings.model_copy(update={"sending_enabled": True}),
         send_provider=FakeProvider(),
         inbound_provider=FakeProvider(),
     )

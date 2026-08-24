@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.routes.ui import ACTOR, Db, render
 from app.db.models import (
     Campaign,
+    CampaignBatch,
     CampaignContact,
     Contact,
     MessageTemplate,
@@ -41,7 +42,7 @@ async def list_campaigns(request: Request, db: Db) -> HTMLResponse:
         )
     ).all()
     identities = (await db.execute(select(SendingIdentity))).scalars().all()
-    contact_count = len((await db.execute(select(Contact.id))).scalars().all())
+    contacts = (await db.execute(select(Contact).order_by(Contact.display_name))).scalars().all()
     return render(
         request,
         "campaigns.html",
@@ -49,7 +50,8 @@ async def list_campaigns(request: Request, db: Db) -> HTMLResponse:
             "campaigns": campaigns,
             "templates": templates,
             "identities": identities,
-            "contact_count": contact_count,
+            "contacts": contacts,
+            "contact_count": len(contacts),
         },
     )
 
@@ -61,14 +63,20 @@ async def create_campaign(
     name: Annotated[str, Form()],
     template_version_id: Annotated[str, Form()],
     sending_identity_id: Annotated[str, Form()],
+    contact_ids: Annotated[list[str] | None, Form()] = None,
 ) -> RedirectResponse:
-    contact_ids = (await db.execute(select(Contact.id))).scalars().all()
+    if not contact_ids:
+        return _redirect("/ui/campaigns?error=explicit_contact_selection_required")
+    try:
+        selected_contact_ids = [uuid.UUID(contact_id) for contact_id in contact_ids]
+    except ValueError:
+        return _redirect("/ui/campaigns?error=invalid_contact_id")
     campaign = await campaign_service.create_campaign(
         db,
         name=name,
         template_version_id=uuid.UUID(template_version_id),
         sending_identity_id=uuid.UUID(sending_identity_id),
-        contact_ids=list(contact_ids),
+        contact_ids=selected_contact_ids,
         actor=ACTOR,
     )
     await db.commit()
@@ -106,7 +114,11 @@ async def campaign_detail(request: Request, db: Db, campaign_id: uuid.UUID) -> H
 
 @router.post("/ui/campaigns/{campaign_id}/action")
 async def campaign_action(
-    request: Request, db: Db, campaign_id: uuid.UUID, action: Annotated[str, Form()]
+    request: Request,
+    db: Db,
+    campaign_id: uuid.UUID,
+    action: Annotated[str, Form()],
+    batch_id: Annotated[str | None, Form()] = None,
 ) -> RedirectResponse:
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
@@ -116,6 +128,16 @@ async def campaign_action(
         return _redirect(f"/ui/campaigns/{campaign_id}?error=identity_missing")
     clock = request.app.state.clock
     try:
+        batch = None
+        if action in ("start", "enqueue"):
+            if not batch_id:
+                raise CampaignError("explicit_batch_required")
+            try:
+                batch = await db.get(CampaignBatch, uuid.UUID(batch_id))
+            except ValueError as exc:
+                raise CampaignError("invalid_batch_id") from exc
+            if batch is None:
+                raise CampaignError("campaign_batch_missing")
         if action == "validate":
             await campaign_service.run_eligibility(db, campaign=campaign, actor=ACTOR, clock=clock)
         elif action == "approve":
@@ -123,12 +145,16 @@ async def campaign_action(
                 db, campaign=campaign, identity=identity, actor=ACTOR, clock=clock
             )
         elif action == "start":
+            assert batch is not None
             outreaches = await campaign_service.start_campaign(
-                db, campaign=campaign, identity=identity, actor=ACTOR
+                db, campaign=campaign, identity=identity, batch=batch, actor=ACTOR
             )
             await _generate_drafts(db, request, campaign, outreaches)
         elif action == "enqueue":
-            await campaign_service.enqueue_approved(db, campaign=campaign, actor=ACTOR, clock=clock)
+            assert batch is not None
+            await campaign_service.enqueue_approved(
+                db, campaign=campaign, batch=batch, actor=ACTOR, clock=clock
+            )
         elif action == "halt":
             from app.domain import safety
 

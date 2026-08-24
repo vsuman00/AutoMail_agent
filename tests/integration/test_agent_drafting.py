@@ -78,12 +78,15 @@ async def _make_outreach(db, base, fernet, pepper, clock):
         contact_ids=[contact.id],
         actor="user:owner",
     )
+    batch = await campaign_service.create_batch(
+        db, campaign=campaign, contact_ids=[contact.id], actor="user:owner"
+    )
     await campaign_service.run_eligibility(db, campaign=campaign, actor="user:owner", clock=clock)
     await campaign_service.approve_campaign(
         db, campaign=campaign, identity=base.identity, actor="user:owner", clock=clock
     )
     outreaches = await campaign_service.start_campaign(
-        db, campaign=campaign, identity=base.identity, actor="user:owner"
+        db, campaign=campaign, identity=base.identity, batch=batch, actor="user:owner"
     )
     outreach = outreaches[0]
     member = await db.get(CampaignContact, outreach.campaign_contact_id)

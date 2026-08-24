@@ -31,7 +31,7 @@ export default async function CampaignsPage({
     <>
       <PageHeader
         title="Campaigns"
-        description="Lifecycle: draft → validate → approve → start (drafts) → review → enqueue. Campaigns always target the full imported contact list."
+        description="Lifecycle: draft → validate → approve → select a sealed batch → review → enqueue."
       />
       <Flash ok={params.ok} error={params.error} />
 
@@ -131,10 +131,28 @@ export default async function CampaignsPage({
                 ))}
               </select>
             </div>
-            <p className="text-xs text-zinc-500">
-              The campaign will include all <b className="text-zinc-300">{data.contact_count}</b>{" "}
-              imported contacts.
+            <p className="text-xs text-amber-300">
+              Select the exact campaign members now. A sealed send batch is selected separately
+              before starting.
             </p>
+            <fieldset className="max-h-56 space-y-2 overflow-y-auto rounded border border-zinc-800 p-3">
+              <legend className="px-1 text-xs text-zinc-400">
+                Recipients ({data.contacts.length})
+              </legend>
+              {data.contacts.length === 0 ? (
+                <p className="text-xs text-amber-300">Import contacts before creating a campaign.</p>
+              ) : (
+                data.contacts.map((contact) => (
+                  <label key={contact.id} className="flex gap-2 text-xs text-zinc-300">
+                    <input type="checkbox" name="contact_ids" value={contact.id} />
+                    <span>
+                      {contact.display_name || "Unnamed contact"}
+                      {contact.email ? ` <${contact.email}>` : ""}
+                    </span>
+                  </label>
+                ))
+              )}
+            </fieldset>
             <SubmitButton className="w-full">Create campaign</SubmitButton>
           </form>
         </Card>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Campaigns</h1>
-<h2>New campaign (all {{ contact_count }} contacts as members)</h2>
+<h2>New campaign (select recipients from {{ contact_count }} contacts)</h2>
 {% if templates and identities and contact_count %}
 <form method="post" action="/ui/campaigns">
   <input name="name" placeholder="Campaign name" required>
@@ -11,6 +11,15 @@
   <select name="sending_identity_id">
     {% for i in identities %}<option value="{{ i.id }}">{{ i.display_name }}</option>{% endfor %}
   </select>
+  <fieldset>
+    <legend>Recipients (explicit selection required)</legend>
+    {% for contact in contacts %}
+    <label>
+      <input type="checkbox" name="contact_ids" value="{{ contact.id }}">
+      {{ contact.display_name or 'Unnamed contact' }}{% if contact.email %} &lt;{{ contact.email }}&gt;{% endif %}
+    </label>
+    {% endfor %}
+  </fieldset>
   <button class="btn btn-neutral" type="submit">Create</button>
 </form>
 {% else %}

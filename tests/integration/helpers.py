@@ -45,12 +45,15 @@ async def advance_to_sendable(db, base, fernet, pepper, clock) -> SimpleNamespac
         contact_ids=[contact.id],
         actor="user:owner",
     )
+    batch = await campaign_service.create_batch(
+        db, campaign=campaign, contact_ids=[contact.id], actor="user:owner"
+    )
     await campaign_service.run_eligibility(db, campaign=campaign, actor="user:owner", clock=clock)
     await campaign_service.approve_campaign(
         db, campaign=campaign, identity=base.identity, actor="user:owner", clock=clock
     )
     outreaches = await campaign_service.start_campaign(
-        db, campaign=campaign, identity=base.identity, actor="user:owner"
+        db, campaign=campaign, identity=base.identity, batch=batch, actor="user:owner"
     )
     outreach = outreaches[0]
     from app.db.models import CampaignContact
@@ -79,8 +82,15 @@ async def advance_to_sendable(db, base, fernet, pepper, clock) -> SimpleNamespac
         decided_by="user:owner",
         clock=clock,
     )
-    await campaign_service.enqueue_approved(db, campaign=campaign, actor="user:owner", clock=clock)
+    await campaign_service.enqueue_approved(
+        db, campaign=campaign, batch=batch, actor="user:owner", clock=clock
+    )
     await db.commit()
     return SimpleNamespace(
-        campaign=campaign, outreach=outreach, draft=draft, approval=approval, contact=contact_row
+        campaign=campaign,
+        batch=batch,
+        outreach=outreach,
+        draft=draft,
+        approval=approval,
+        contact=contact_row,
     )

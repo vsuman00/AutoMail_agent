@@ -38,12 +38,16 @@ function field(formData: FormData, name: string): string {
 
 export async function createCampaignAction(formData: FormData): Promise<void> {
   const name = field(formData, "name");
+  const contact_ids = formData
+    .getAll("contact_ids")
+    .filter((value): value is string => typeof value === "string" && value.length > 0);
   let id = "";
   const err = await attempt(async () => {
     const res = await apiPost<{ id: string }>("/api/v1/campaigns", {
       name,
       template_version_id: field(formData, "template_version_id"),
       sending_identity_id: field(formData, "sending_identity_id"),
+      contact_ids,
     });
     id = res.id;
   });
@@ -302,4 +306,3 @@ export async function recoveryResumeAction(runId: string, formData: FormData): P
   revalidatePath("/controls");
   redirect(err ? withQuery("/ops", { error: err }) : withQuery("/ops", { ok: "resumed" }));
 }
-

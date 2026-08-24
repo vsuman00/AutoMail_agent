@@ -16,6 +16,8 @@ criteria, verification steps and the standing Definition of Done are satisfied.
 
 ### T01: Enforce the sending kill switch at execution time
 
+Status: complete in commit `d8131d2`; focused worker/gate tests and static checks pass.
+
 **Description:** Make `sending_enabled` a hard invariant at the worker and
 transactional send boundary, including initial and follow-up sends.
 
@@ -38,6 +40,8 @@ transactional send boundary, including initial and follow-up sends.
 **Estimated scope:** Medium
 
 ### T02: Make the sealed campaign batch authoritative
+
+Status: complete in the current implementation slice; focused campaign, flow, drafting and UI tests pass.
 
 **Description:** Require a sealed batch for campaign preparation, outreach creation and
 send-job enqueueing; derive recipients only through batch membership.

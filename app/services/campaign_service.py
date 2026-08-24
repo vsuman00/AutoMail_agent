@@ -10,6 +10,7 @@ from app.core.clock import Clock
 from app.db.models import (
     Campaign,
     CampaignBatch,
+    CampaignBatchContact,
     CampaignContact,
     CampaignMembershipSnapshot,
     Contact,
@@ -135,6 +136,9 @@ async def create_campaign(
     dry_run: bool = False,
     actor: str,
 ) -> Campaign:
+    if not contact_ids:
+        raise CampaignError("campaign requires an explicit non-empty contact selection")
+    selected_contact_ids = sorted(set(contact_ids))
     campaign = Campaign(
         name=name,
         state=CampaignState.DRAFT,
@@ -146,7 +150,7 @@ async def create_campaign(
     )
     session.add(campaign)
     await session.flush()
-    for cid in contact_ids:
+    for cid in selected_contact_ids:
         session.add(CampaignContact(campaign_id=campaign.id, contact_id=cid))
     await audit.record(
         session,
@@ -154,7 +158,7 @@ async def create_campaign(
         action="campaign.created",
         entity_type="campaign",
         entity_id=campaign.id,
-        detail={"members": len(contact_ids)},
+        detail={"members": len(selected_contact_ids)},
     )
     return campaign
 
@@ -301,11 +305,13 @@ async def start_campaign(
     *,
     campaign: Campaign,
     identity: SendingIdentity,
+    batch: CampaignBatch,
     actor: str,
 ) -> list[Outreach]:
-    """APPROVED → RUNNING; creates one outreach per eligible member (DRAFTING)."""
+    """APPROVED → RUNNING for one sealed batch; creates selected outreaches."""
     if campaign.state != CampaignState.APPROVED:
         raise CampaignError(f"cannot start from state {campaign.state}")
+    batch = await _locked_sealed_batch(session, campaign=campaign, batch=batch)
     halts = await safety.halted_scopes(session, identity_id=identity.id, campaign_id=campaign.id)
     if halts:
         raise CampaignError(f"safety_halt_active:{','.join(halts)}")
@@ -315,7 +321,13 @@ async def start_campaign(
     members = (
         (
             await session.execute(
-                select(CampaignContact).where(
+                select(CampaignContact)
+                .join(
+                    CampaignBatchContact,
+                    CampaignBatchContact.campaign_contact_id == CampaignContact.id,
+                )
+                .where(
+                    CampaignBatchContact.batch_id == batch.id,
                     CampaignContact.campaign_id == campaign.id,
                     CampaignContact.eligibility == "eligible",
                 )
@@ -324,6 +336,9 @@ async def start_campaign(
         .scalars()
         .all()
     )
+    if not members:
+        raise CampaignError("batch_has_no_eligible_recipients")
+    campaign.state = CampaignState.RUNNING
     outreaches: list[Outreach] = []
     for member in members:
         outreach = Outreach(
@@ -340,23 +355,30 @@ async def start_campaign(
         action="campaign.started",
         entity_type="campaign",
         entity_id=campaign.id,
-        detail={"outreaches": len(outreaches)},
+        correlation={"batch_id": str(batch.id)},
+        detail={"batch_id": str(batch.id), "outreaches": len(outreaches)},
     )
     return outreaches
 
 
 async def enqueue_approved(
-    session: AsyncSession, *, campaign: Campaign, actor: str, clock: Clock
+    session: AsyncSession, *, campaign: Campaign, batch: CampaignBatch, actor: str, clock: Clock
 ) -> int:
-    """APPROVED outreaches → SCHEDULED + send job. Idempotent via job key."""
+    """Selected approved outreaches → SCHEDULED + send jobs for one sealed batch."""
     if campaign.state != CampaignState.RUNNING:
         raise CampaignError(f"cannot enqueue from state {campaign.state}")
+    batch = await _locked_sealed_batch(session, campaign=campaign, batch=batch)
     rows = (
         (
             await session.execute(
                 select(Outreach)
                 .join(CampaignContact, Outreach.campaign_contact_id == CampaignContact.id)
+                .join(
+                    CampaignBatchContact,
+                    CampaignBatchContact.campaign_contact_id == CampaignContact.id,
+                )
                 .where(
+                    CampaignBatchContact.batch_id == batch.id,
                     CampaignContact.campaign_id == campaign.id,
                     Outreach.state == OutreachState.APPROVED,
                 )
@@ -373,7 +395,7 @@ async def enqueue_approved(
             pg_insert(Job)
             .values(
                 queue="send",
-                payload={"outreach_id": str(outreach.id)},
+                payload={"outreach_id": str(outreach.id), "batch_id": str(batch.id)},
                 idempotency_key=f"job:send:{outreach.id}:initial",
                 correlation_id=outreach.id,
                 run_at=clock.now(),  # clock-injected, not server default (ARCH §13)
@@ -388,6 +410,29 @@ async def enqueue_approved(
         action="campaign.enqueued",
         entity_type="campaign",
         entity_id=campaign.id,
-        detail={"new_jobs": enqueued, "matched": len(rows)},
+        correlation={"batch_id": str(batch.id)},
+        detail={"batch_id": str(batch.id), "new_jobs": enqueued, "matched": len(rows)},
     )
     return enqueued
+
+
+async def _locked_sealed_batch(
+    session: AsyncSession, *, campaign: Campaign, batch: CampaignBatch
+) -> CampaignBatch:
+    current = await session.scalar(
+        select(CampaignBatch).where(CampaignBatch.id == batch.id).with_for_update()
+    )
+    if current is None:
+        raise CampaignError("campaign_batch_missing")
+    if current.campaign_id != campaign.id:
+        raise CampaignError("campaign_batch_campaign_mismatch")
+    if current.state != "sealed":
+        raise CampaignError(f"campaign_batch_not_sealed:{current.state}")
+    selected = await session.scalar(
+        select(func.count(CampaignBatchContact.id)).where(
+            CampaignBatchContact.batch_id == current.id
+        )
+    )
+    if not selected:
+        raise CampaignError("campaign_batch_empty")
+    return current

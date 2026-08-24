@@ -50,7 +50,9 @@ async def test_full_campaign_flow_sends_exactly_once(
 
     ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
     provider = FakeProvider()
-    handler = build_send_handler(settings, provider=provider)
+    handler = build_send_handler(
+        settings.model_copy(update={"sending_enabled": True}), provider=provider
+    )
 
     worked_first = await run_once(db_factory, "send", worker_id="w1", clock=clock, handler=handler)
     worked_second = await run_once(db_factory, "send", worker_id="w1", clock=clock, handler=handler)
@@ -94,7 +96,7 @@ async def test_enqueue_is_idempotent(db, base, fernet, pepper, clock) -> None:
 
     ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
     again = await campaign_service.enqueue_approved(
-        db, campaign=ctx.campaign, actor="user:owner", clock=clock
+        db, campaign=ctx.campaign, batch=ctx.batch, actor="user:owner", clock=clock
     )
     await db.commit()
     assert again == 0  # second enqueue adds no jobs (outreach already SCHEDULED)

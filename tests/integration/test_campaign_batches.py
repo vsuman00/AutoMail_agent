@@ -7,14 +7,37 @@ membership — selection is never implicit and never expands to all contacts.
 import uuid
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.db.models import CampaignBatch, CampaignBatchContact, Contact
+from app.api.routes.api_v1_campaigns import CampaignCreateBody
+from app.db.models import CampaignBatch, CampaignBatchContact, Contact, Job
 from app.services import campaign_service
 from tests.integration.conftest import requires_db
 from tests.integration.helpers import import_csv
 
 pytestmark = [requires_db, pytest.mark.integration]
+
+
+def test_campaign_creation_contract_requires_explicit_contacts() -> None:
+    with pytest.raises(ValidationError):
+        CampaignCreateBody(
+            name="missing selection",
+            template_version_id=uuid.uuid4(),
+            sending_identity_id=uuid.uuid4(),
+        )
+
+
+async def test_campaign_service_rejects_empty_selection(db, base) -> None:
+    with pytest.raises(campaign_service.CampaignError, match="explicit non-empty"):
+        await campaign_service.create_campaign(
+            db,
+            name="empty",
+            template_version_id=base.tv.id,
+            sending_identity_id=base.identity.id,
+            contact_ids=[],
+            actor="user:owner",
+        )
 
 
 async def test_batch_membership_equals_explicit_selection(db, base, fernet, pepper) -> None:
@@ -45,6 +68,47 @@ async def test_batch_membership_equals_explicit_selection(db, base, fernet, pepp
     assert batch.state == "sealed"
     assert batch.batch_no == 1
     assert batch.policy_snapshot["selected_count"] == 1
+
+
+async def test_sealed_batch_limits_start_and_enqueue(db, base, fernet, pepper, clock) -> None:
+    await import_csv(db, base, fernet, pepper, clock)
+    contacts = (await db.scalars(select(Contact).order_by(Contact.display_name))).all()
+    campaign = await campaign_service.create_campaign(
+        db,
+        name="bounded-send",
+        template_version_id=base.tv.id,
+        sending_identity_id=base.identity.id,
+        contact_ids=[contact.id for contact in contacts],
+        actor="user:owner",
+    )
+    batch = await campaign_service.create_batch(
+        db, campaign=campaign, contact_ids=[contacts[0].id], actor="user:owner"
+    )
+    await campaign_service.run_eligibility(db, campaign=campaign, actor="user:owner", clock=clock)
+    await campaign_service.approve_campaign(
+        db, campaign=campaign, identity=base.identity, actor="user:owner", clock=clock
+    )
+
+    outreaches = await campaign_service.start_campaign(
+        db, campaign=campaign, identity=base.identity, batch=batch, actor="user:owner"
+    )
+    assert len(outreaches) == 1
+    selected_member = await db.scalar(
+        select(CampaignBatchContact).where(CampaignBatchContact.batch_id == batch.id)
+    )
+    assert selected_member is not None
+    assert outreaches[0].campaign_contact_id == selected_member.campaign_contact_id
+
+    outreaches[0].state = "APPROVED"
+    enqueued = await campaign_service.enqueue_approved(
+        db, campaign=campaign, batch=batch, actor="user:owner", clock=clock
+    )
+    await db.commit()
+
+    assert enqueued == 1
+    jobs = (await db.scalars(select(Job).where(Job.queue == "send"))).all()
+    assert len(jobs) == 1
+    assert jobs[0].payload["batch_id"] == str(batch.id)
 
 
 async def test_batch_rejects_non_members_and_empty_selection(db, base, fernet, pepper) -> None:

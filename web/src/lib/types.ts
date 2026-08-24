@@ -301,6 +301,7 @@ export interface CampaignsPayload {
   campaigns: Campaign[];
   templates: TemplateVersion[];
   identities: Identity[];
+  contacts: Contact[];
   contact_count: number;
 }
 
