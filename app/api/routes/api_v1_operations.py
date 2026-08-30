@@ -6,30 +6,17 @@ the record (DATA_MODEL §12 negative-test contract).
 """
 
 import uuid
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.api.dependencies import ContextDep
 from app.api.routes.ui import Db
 from app.db.models.operations import Operation
-from app.services import operation_service, tenancy
-from app.services.tenancy import WorkspaceContext
+from app.services import operation_service
 
 router = APIRouter(tags=["api-v1-operations"])
-
-
-async def _workspace_context(request: Request, db: Db) -> WorkspaceContext:
-    """Resolve the principal/workspace scope for this request.
-
-    Community profile: local token auth (enforced by middleware) maps to the
-    installation owner + default workspace. The OIDC resolver replaces this
-    dependency when enterprise identity lands — routes don't change.
-    """
-    return await tenancy.resolve_community_context(db)
-
-
-ContextDep = Annotated[WorkspaceContext, Depends(_workspace_context)]
 
 
 class CreateOperationBody(BaseModel):

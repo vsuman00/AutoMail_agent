@@ -424,6 +424,8 @@ progress around the authoritative batch and operation resources.
 
 ### T16: Resolve capabilities from active membership
 
+Status: complete; capabilities derive from the persisted membership role via `_authorized_membership` (active membership + role + principal + workspace + org chain), so forged `role_slug`, disabled principals and suspended memberships grant nothing; escalation negative tests pass (`tests/integration/test_tenancy.py`).
+
 **Description:** Remove caller-controlled role authority and derive capabilities from
 the active membership's persisted role and active principal state.
 
@@ -446,6 +448,8 @@ the active membership's persisted role and active principal state.
 **Estimated scope:** Small
 
 ### T17: Introduce authoritative request context dependencies
+
+Status: complete; `app/api/dependencies.py` resolves principal/workspace once per request (`ContextDep`) with an optional `X-Automail-Workspace` selector. Unknown/malformed/foreign workspaces collapse to a shaped 404 (`workspace.not_found`, no existence leak); suspended membership/disabled principal → 403 (`authz.not_authorized`). `require_capability(cap)` builds per-route capability dependencies off the DB catalog. Community token maps only to the default owner membership. Operations router refactored onto the dependency; valid/absent/inactive/foreign HTTP tests pass (`tests/integration/test_auth_context.py`).
 
 **Description:** Resolve principal, organization and workspace once per request and
 provide reusable query/command capability dependencies.
