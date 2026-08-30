@@ -41,6 +41,18 @@ export interface SettingsStatus {
       sync_state: string;
     } | null;
   };
+  sending_identities: SendingIdentity[];
+}
+
+export interface SendingIdentity {
+  id: string;
+  email: string;
+  display_name: string;
+  physical_postal_address: string;
+  health: string;
+  daily_cap_override: number | null;
+  matches_connected_gmail: boolean;
+  created_at: string | null;
 }
 
 export interface Campaign {

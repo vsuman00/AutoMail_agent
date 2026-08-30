@@ -10,7 +10,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { ApiError, apiPost, apiUpload } from "@/lib/api";
+import { ApiError, apiPatch, apiPost, apiUpload } from "@/lib/api";
 import type { ImportSummary } from "@/lib/types";
 
 function withQuery(path: string, params: Record<string, string>): string {
@@ -216,6 +216,46 @@ export async function resolveConflictAction(
 }
 
 // --------------------------------------------------------------- settings
+
+function sendingIdentityBody(formData: FormData) {
+  return {
+    email: field(formData, "email"),
+    display_name: field(formData, "display_name"),
+    physical_postal_address: field(formData, "physical_postal_address"),
+  };
+}
+
+export async function createSendingIdentityAction(formData: FormData): Promise<void> {
+  const err = await attempt(() =>
+    apiPost("/api/v1/settings/sending-identities", sendingIdentityBody(formData)),
+  );
+  revalidatePath("/settings");
+  revalidatePath("/campaigns");
+  redirect(
+    err
+      ? withQuery("/settings", { error: err })
+      : withQuery("/settings", { ok: "sending_identity_added" }),
+  );
+}
+
+export async function updateSendingIdentityAction(
+  identityId: string,
+  formData: FormData,
+): Promise<void> {
+  const err = await attempt(() =>
+    apiPatch(
+      `/api/v1/settings/sending-identities/${identityId}`,
+      sendingIdentityBody(formData),
+    ),
+  );
+  revalidatePath("/settings");
+  revalidatePath("/campaigns");
+  redirect(
+    err
+      ? withQuery("/settings", { error: err })
+      : withQuery("/settings", { ok: "sending_identity_updated" }),
+  );
+}
 
 /** Live Gmail check — no worker, no CLI. Calls the API directly. */
 export async function verifyGmailAction(): Promise<void> {
