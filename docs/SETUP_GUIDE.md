@@ -21,13 +21,19 @@ automated setup; this guide covers accounts and keys only the operator can creat
    - Application type: **Desktop app** (loopback redirects need no registration).
    - Download the JSON → save as `secrets/google_oauth_client.json`
      (the `secrets/` dir is git-ignored; never commit it).
-5. Start the app (`make dev`) and open **Settings → Integrations**
+5. Start the app (`make dev`) and open **Settings → Sending Identities**. Add the
+   email, display name, and physical postal address that campaigns should use. Then
+   open **Settings → Integrations**
    (`/ui/settings`, or `/settings` in the web UI). Click **Connect / Change
    Gmail** and **Connect / Change Sheets account** — each opens a fresh Google
    consent and the refresh token lands in the macOS Keychain automatically;
    `provider_connection` stores only the Keychain item name. Then paste your
    contacts sheet link into **Attach your sheet link** to register it for sync.
    Verification is live (`Verify Gmail` / `Verify sheet`), no worker required.
+
+The selected Gmail account and Sending Identity email must match. Changing or adding
+an identity does not grant Gmail permission by itself; reconnect Gmail with that same
+account before sending. The send gate fails closed when they differ.
 
 > No DNS/SPF/DKIM/DMARC work: you send from your `@gmail.com`, Google owns its
 > authentication (DECISIONS D5).
@@ -57,6 +63,7 @@ make dev         # db + API with hot reload  → http://localhost:8000/api/healt
 make worker      # all queues incl. sheet_sync + retention
 make test        # full suite
 make lint typecheck
+make clean-data CONFIRM=CLEAN-LOCAL-DATA  # local automail_dev only; permanent
 make db-down     # stop Postgres (data persists in the docker volume)
 ```
 

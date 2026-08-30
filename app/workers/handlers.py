@@ -3,13 +3,13 @@
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.clock import SystemClock
+from app.core.clock import Clock, SystemClock
 from app.core.config import Settings
 from app.core.crypto import decrypt_str, get_fernet, get_pepper
 from app.db.models import Job, ProviderConnection
@@ -29,6 +29,11 @@ if TYPE_CHECKING:
     from app.sync.base import SheetsAdapter
 
 Handler = Callable[[AsyncSession, Job], Awaitable[None]]
+
+
+def _clock(session: AsyncSession) -> Clock:
+    """Use the runner's clock, with a system-clock fallback for direct calls."""
+    return cast(Clock, session.info.get("clock") or SystemClock())
 
 
 async def handle_send(
@@ -51,8 +56,9 @@ async def handle_send(
             outreach_id=outreach_id,
             provider=provider,
             fernet=fernet,
-            clock=SystemClock(),
+            clock=_clock(session),
             recipient_allowlist=allowlist,
+            enforce_connected_sender=settings.provider_kind == "gmail",
             lease_check=lease_check,
         )
     except (send_orchestrator.GateError, send_orchestrator.UnknownOutcomeError) as exc:
@@ -78,7 +84,7 @@ async def handle_inbound(
         connection=connection,
         pepper=get_pepper(env=settings.env),
         fernet=get_fernet(env=settings.env),
-        clock=SystemClock(),
+        clock=_clock(session),
     )
 
 
@@ -89,7 +95,7 @@ async def handle_reconcile(
     provider: InboundProvider,
 ) -> None:
     outcome = await reconcile_service.reconcile_once(
-        session, provider=provider, job=job, clock=SystemClock()
+        session, provider=provider, job=job, clock=_clock(session)
     )
     if outcome == "not_found_retry":
         raise RuntimeError("reconcile_pending")  # transient → backoff retry
@@ -107,7 +113,7 @@ async def handle_scheduler(
     then enqueue one "followup" job per sendable schedule. The job idempotency key
     makes repeated scheduler ticks safe (ADR-006) — a schedule never spawns two
     send jobs. Finally, self-enqueue the next hourly beat."""
-    clock = SystemClock()
+    clock = _clock(session)
     await followup_service.promote_due(session, clock)
     now = clock.now()
     due = await followup_service.triage_due(session, clock)
@@ -277,7 +283,7 @@ async def handle_campaign_prepare(
         session,
         job=job,
         settings=settings,
-        clock=SystemClock(),
+        clock=_clock(session),
     )
 
 
@@ -294,7 +300,7 @@ async def handle_retention(
 
     report = await retention_service.run_retention(
         session,
-        clock=SystemClock(),
+        clock=_clock(session),
         contact_days=settings.retention_contact_days,
         inbound_days=settings.retention_inbound_days,
     )
@@ -321,7 +327,7 @@ async def handle_sheet_sync(
     if document is None:
         return  # document deleted — nothing to sync
     adapter = sheets_adapter or build_sheets_adapter(settings)
-    clock = SystemClock()
+    clock = _clock(session)
     fernet = get_fernet(env=settings.env)
     pepper = get_pepper(env=settings.env)
     document.sync_state = "syncing"
@@ -366,10 +372,11 @@ async def handle_followup(
             outreach_id=uuid.UUID(job.payload["outreach_id"]),
             provider=send_provider,
             fernet=get_fernet(env=settings.env),
-            clock=SystemClock(),
+            clock=_clock(session),
             recipient_allowlist=(
                 frozenset(settings.staging_allowlist) if settings.env == "staging" else None
             ),  # D23: staging follow-ups respect the allowlist too
+            enforce_connected_sender=settings.provider_kind == "gmail",
             lease_check=lease_check,
         )
     except send_orchestrator.FollowupApprovalRequired:

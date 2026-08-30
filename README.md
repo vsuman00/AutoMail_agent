@@ -29,12 +29,13 @@ Important current limitations include:
 
 - strict sentence-complete grounding is a target, not a shipped guarantee;
 - controlled company research/evidence is not complete;
-- PDF attachment intent exists, but end-to-end provider attachment transport remains
-  incomplete;
+- PDF attachment delivery is hash-bound and requires an explicit scanner attestation;
+  live provider delivery proof remains incomplete;
 - recurring scheduler/inbound bootstrap and production operations need hardening;
 - campaign preparation currently has synchronous/all-contact paths that must be
   replaced by explicit asynchronous batches;
-- enterprise OIDC/RBAC/workspace isolation/secrets/OTel are targets;
+- enterprise OIDC, complete RBAC/workspace enforcement, secrets/rotation and OTel are
+  targets;
 - no root LICENSE has been selected, so the repository is not yet legally distributed
   as open source.
 
@@ -87,7 +88,7 @@ enterprise target guarantees.
 | Inbound/reply/DSN/follow-up state logic | `PARTIAL` — durable polling/bootstrap and full staged workflow remain |
 | Next.js and Jinja/HTMX operator surfaces | `PARTIAL` — canonical enterprise review workflow is target |
 | Local Fernet/keyring/backup utilities | `PARTIAL` local baseline; rotation/external secrets/blob-consistent DR is target |
-| Unit and PostgreSQL-skippable integration/failure/security/prompt suites | `PARTIAL` evidence — release CI profiles and unexpected-skip enforcement are target |
+| Unit and PostgreSQL-skippable integration/failure/security/prompt suites | `PARTIAL` evidence — CI now defines mandatory profiles and unexpected-skip enforcement; hosted release evidence remains |
 
 Version-specific proof and limitations belong in the readiness matrix and release
 evidence, not in a static test-count badge.
@@ -146,12 +147,17 @@ sending in development.
 
 ```bash
 .venv/bin/python scripts/clean_data.py \
+  --confirm CLEAN-LOCAL-DATA \
   --email "your_email@gmail.com" \
   --name "Your Full Name" \
   --address "City, Country" \
   --headline "Software Engineer | Backend & AI" \
   --links "https://example.com/your-reviewed-resume"
 ```
+
+The cleanup command refuses production, remote hosts, and any database other than
+the local `automail_dev` database. You can also leave it empty and add or edit sending
+identities from **Settings → Sending Identities**.
 
 An allowlisted link is the truthful current path until PDF attachment transport passes
 its end-to-end gate.

@@ -15,6 +15,43 @@ are tracked in `tasks/todo.md`. The normative product target remains
 `docs/IMPLEMENTATION_PLAN.md`, while `docs/ENTERPRISE_READINESS.md` remains the
 source of truth for shipped capability status.
 
+The evidence-backed gap report for this revision is
+`docs/GAP_REPORT_2026-08-29.md`.
+
+## 2026-08-29 Audit Correction
+
+The 2026-08-29 audit found that the roadmap covers most target capabilities, but it
+does not first stabilize the current checkout. It also uses `complete` for some code
+slices whose acceptance criteria, release evidence, or current regression checks are
+still open. This plan therefore applies the following rules:
+
+- `complete` means all acceptance criteria, verification, documentation and the
+  relevant human checkpoint are complete; code presence alone is `implementation
+  present` or `partial`;
+- current working-tree placeholders are not implementation evidence;
+- a red full-suite, broken migration graph, unsafe restore tool or incomplete CI
+  profile blocks every later release gate;
+- live Gmail, browser, restore, OIDC-provider and independent-security evidence stays
+  `unvalidated` until performed in the approved environment;
+- owner/legal choices such as the root license are `blocked decisions`, not coding
+  defects that an implementation agent may silently choose.
+
+Current blockers that must be closed before Phase A/B/C evidence can be trusted:
+
+1. Alembic discovery fails because an empty migration is present.
+2. The full suite has two clock-dependent failures and one skipped migration test.
+3. The working-tree restore drill no longer restores into an isolated database and
+   mutates the configured database instead.
+4. The working-tree CI profile omits mandatory suites and uses the wrong migration
+   environment variable.
+5. PDF validation marks uploads `clean` without a real scanner/quarantine transition.
+6. An empty `compose.yml` shadows the tracked development Compose file; the candidate
+   Dockerfile is not buildable as written.
+7. Workspace request context is implemented only on the operations router; campaign,
+   contact, import, drafting, approval, send, audit and worker paths remain unscoped.
+8. Grounding, secrets, key rotation, privacy and telemetry files in the working tree
+   are zero-byte placeholders, not Phase E/F implementation.
+
 ## Scope and Release Boundaries
 
 ### Required for the owner's first real-email pilot
@@ -76,6 +113,15 @@ deferred. They are not treated as defects in the personal-use release.
 ## Dependency Graph
 
 ```text
+Phase S: current-checkout stabilization
+  S01 classify/resolve placeholders ─> S02 migration graph
+  S01 ─> S04 safe restore drill
+  S01 ─> S05 mandatory CI profile
+  S01 ─> S07 Compose/container truth
+  S03 deterministic clocks ───────────┐
+  S02 + S04 + S05 + S06 + S07 + S08 ┼─> Gate S
+  S01 ─> S08 status/evidence reconcile┘
+
 Phase A: personal send safety
   T01 kill switch ───────────────┐
   T02 sealed batch boundary ─────┤
@@ -116,6 +162,26 @@ Phase F: production and enterprise
 
 ## Task List
 
+### Phase S: Stabilize Current Evidence
+
+- [ ] S01 Classify every working-tree placeholder as intentional implementation,
+      generated evidence or abandoned WIP; preserve owner work before removal.
+- [ ] S02 Restore Alembic discoverability and clean upgrade/downgrade/upgrade evidence.
+- [ ] S03 Inject one clock through worker handlers and make the full suite date-stable.
+- [ ] S04 Restore an isolated, non-live, send-halted backup/restore drill.
+- [ ] S05 Restore mandatory backend, migration, frontend and skip-rejection CI jobs.
+- [ ] S06 Implement truthful PDF quarantine/scanning state transitions.
+- [ ] S07 Remove Compose ambiguity and prove reference images/process roles build.
+- [ ] S08 Reconcile README, readiness status and task evidence with current behavior.
+
+### Gate S: Trustworthy Baseline
+
+- [ ] `make lint`, `make typecheck`, full backend tests and frontend lint/build pass.
+- [ ] Alembic clean install and upgrade/downgrade/upgrade pass with no unexpected skip.
+- [ ] Restore testing uses only an isolated scratch database and records send-halt proof.
+- [ ] No source, migration, test or active configuration file is a zero-byte placeholder.
+- [ ] Human review approves the stabilized diff before feature phases continue.
+
 ### Phase A: Personal Send Safety
 
 - [ ] T01 Enforce the sending kill switch at execution time.
@@ -136,7 +202,8 @@ Phase F: production and enterprise
 - [ ] T06 Unify all uncertain provider failures behind reconciliation.
 - [ ] T07 Add atomic lease renewal and lost-lease cancellation.
 - [ ] T08 Complete the durable operation contract.
-- [ ] T09 Make frontend, migrations and unexpected-skip checks mandatory in CI.
+- [ ] T09 Make frontend, migrations and unexpected-skip checks mandatory in CI
+      (reopened because the current CI working tree regressed).
 
 ### Gate B: Failure-Recovery Truth
 
@@ -147,12 +214,18 @@ Phase F: production and enterprise
 
 ### Phase C: Complete Personal Workflow
 
-- [x] T10 Require approval for every follow-up draft.
-- [x] T11 Publish and enforce the PDF attachment capability contract.
-- [ ] T12 Store, scan, encrypt and bind reviewed PDF versions (implementation complete; restore drill pending).
-- [ ] T13 Deliver and reconcile the exact approved PDF through Gmail (implementation complete; live evidence pending).
-- [ ] T14 Add manual and paste-grid recruiter intake through the shared importer (implementation complete; live UI evidence pending).
-- [ ] T15 Add explicit selection and durable operation progress to the primary UI (implementation complete; browser selection/reload evidence pending).
+- [ ] T10 Require approval for every follow-up draft (implementation present; Gate S/C
+      and current full-suite evidence remain open).
+- [ ] T11 Publish and enforce the PDF attachment capability contract (implementation
+      present; Gate S/C and current full-suite evidence remain open).
+- [ ] T12 Store, scan, encrypt and bind reviewed PDF versions (partial: validation,
+      encryption and hash binding exist; real scan/quarantine and restore evidence do not).
+- [ ] T13 Deliver and reconcile the exact approved PDF through Gmail (implementation
+      present; live evidence pending).
+- [ ] T14 Add manual and paste-grid recruiter intake through the shared importer
+      (partial: intake works; workspace scoping and live UI evidence remain).
+- [ ] T15 Add explicit selection and durable operation progress to the primary UI
+      (implementation present; browser selection/reload evidence pending).
 
 ### Gate C: Supervised Real-Email Pilot
 
@@ -165,8 +238,10 @@ Phase F: production and enterprise
 
 ### Phase D: Workspace Isolation and Authorization
 
-- [ ] T16 Resolve capabilities from the active membership role.
-- [ ] T17 Introduce authoritative principal/workspace request dependencies.
+- [ ] T16 Resolve capabilities from the active membership role (implementation present;
+      checkpoint and full-suite evidence remain open).
+- [ ] T17 Introduce authoritative principal/workspace request dependencies (partial:
+      dependency and operations-router coverage exist; protected-router rollout remains).
 - [ ] T18 Scope campaign, drafting, approval and sending paths.
 - [ ] T19 Scope contacts, imports, Sheets and provider integrations.
 - [ ] T20 Scope jobs, operations, recurring work, audit and observability.
@@ -211,6 +286,27 @@ Phase F: production and enterprise
 - [ ] Supported deployment and upgrade matrices are published and rehearsed.
 - [ ] Independent security findings are closed or formally accepted.
 - [ ] Owner approves the enterprise-preview label.
+
+## Required Task Splits Before Implementation
+
+The following original tasks are larger than one safe implementation session. They
+must be executed as the listed vertical slices while retaining their original task ID
+as the parent gate:
+
+| Parent | Required slices |
+|---|---|
+| T09 | Python lock/update policy; backend/DB CI; frontend CI; secret/dependency/license/SAST policy |
+| T12 | quarantine state machine; scanner adapter/fail-closed policy; encrypted-blob restore fixture |
+| T17 | request-context dependency; protected-route inventory; command/query capability rollout |
+| T21 | ownership inventory/preflight; NOT NULL backfill contract; scoped uniqueness/composite references |
+| T28 | OIDC sessions; scoped service credentials; break-glass/revocation workflow |
+| T29 | secrets-provider contract; purpose/workspace key hierarchy; resumable key rotation |
+| T31 | buildable image; role-separated Compose; encrypted backup; isolated restore/reconciliation |
+| T32 | release/version policy; scans/SBOM; immutable artifacts/provenance; prior-version upgrade matrix |
+| T33 | retention/export; correction/deletion; workspace removal and backup-expiry reconciliation |
+
+Each slice gets its own tests and may touch at most one vertical behavior. The parent
+task closes only when every slice and its shared checkpoint pass.
 
 ## Verification Strategy
 

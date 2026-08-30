@@ -22,7 +22,7 @@ from app.db.base import Base
 
 CLAIM_TYPES = ("title", "employer", "date_range", "degree", "skill", "project", "achievement")
 CLAIM_STATUSES = ("active", "retired", "disputed")
-SCAN_STATUSES = ("pending", "clean", "infected", "unscannable")
+SCAN_STATUSES = ("pending", "clean", "infected", "scanner_error", "scanner_unavailable")
 
 
 class CandidateProfile(Base):
@@ -83,6 +83,12 @@ class ResumeAsset(Base):
     size_bytes: Mapped[int] = mapped_column(default=0)
     scan_status: Mapped[str] = mapped_column(String(20), default="pending")
     sha256: Mapped[str] = mapped_column(String(64))
+    scan_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    scanner_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    scanner_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    scan_policy_version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    scan_detail: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

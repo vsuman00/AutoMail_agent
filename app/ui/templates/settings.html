@@ -10,6 +10,42 @@ in your macOS Keychain (never shown here).</p>
 {% if request.query_params.get("ok") %}<p class="badge ok">✓ {{ request.query_params.get("ok") }}{% if request.query_params.get("email") %} · {{ request.query_params.get("email") }}{% endif %}</p>{% endif %}
 {% if request.query_params.get("error") %}<p class="badge bad">✗ {{ request.query_params.get("error") }}</p>{% endif %}
 
+<h2>Sending identities</h2>
+<p>The selected campaign sender can be changed here. A Gmail sender becomes ready only
+after the same address is connected and verified below. Existing approved drafts stay
+bound to the old address and must be prepared and approved again.</p>
+{% if status.sending_identities %}
+  {% for identity in status.sending_identities %}
+  <form method="post" action="/ui/settings/sending-identities/{{ identity.id }}" style="display:flex;flex-direction:column;gap:.4rem;max-width:620px;margin-bottom:1rem">
+    <p><b>{{ identity.email }}</b> ·
+      <span class="badge {{ 'ok' if identity.health == 'healthy' and identity.matches_connected_gmail else 'warn' }}">
+        {{ 'ready' if identity.health == 'healthy' and identity.matches_connected_gmail else 'reconnect Gmail' }}
+      </span>
+    </p>
+    <label for="sender-email-{{ identity.id }}">Email address</label>
+    <input id="sender-email-{{ identity.id }}" name="email" type="email" value="{{ identity.email }}" required>
+    <label for="sender-name-{{ identity.id }}">Display name</label>
+    <input id="sender-name-{{ identity.id }}" name="display_name" value="{{ identity.display_name }}" maxlength="200" required>
+    <label for="sender-address-{{ identity.id }}">Physical postal address</label>
+    <input id="sender-address-{{ identity.id }}" name="physical_postal_address" value="{{ identity.physical_postal_address }}" maxlength="1000" required>
+    <button class="btn btn-neutral" type="submit">Save sender</button>
+  </form>
+  {% endfor %}
+{% else %}
+<p class="badge warn">No sender configured. Add one before creating a campaign.</p>
+{% endif %}
+
+<h3>Add another sender</h3>
+<form method="post" action="/ui/settings/sending-identities" style="display:flex;flex-direction:column;gap:.4rem;max-width:620px">
+  <label for="new-sender-email">Email address</label>
+  <input id="new-sender-email" name="email" type="email" required>
+  <label for="new-sender-name">Display name</label>
+  <input id="new-sender-name" name="display_name" maxlength="200" required>
+  <label for="new-sender-address">Physical postal address</label>
+  <input id="new-sender-address" name="physical_postal_address" maxlength="1000" required>
+  <button class="btn btn-approve" type="submit">Add sending identity</button>
+</form>
+
 <h2>Gmail — sending account</h2>
 <ul>
   <li>Status:

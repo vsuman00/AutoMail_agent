@@ -12,12 +12,15 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from app.core.config import Settings
+from app.core.crypto import decrypt_str
 from app.core.oauth import GMAIL, SHEETS, make_state
 from app.db.models import (
     AuditEvent,
     ProviderConnection,
+    SendingIdentity,
     SpreadsheetConnection,
     SpreadsheetDocument,
+    UserAccount,
 )
 from app.services import integrations
 from app.services.integrations import IntegrationError
@@ -106,6 +109,115 @@ async def test_status_reflects_connected_state(db, base, settings: Settings, mon
     status = await integrations.settings_status(db, settings)
     assert status["gmail"]["connected"] is True
     assert status["gmail"]["account_email"] == GMAIL_EMAIL
+
+
+# ------------------------------------------------------ sending identities
+
+
+async def test_create_and_update_sending_identity_from_settings(
+    open_app: FastAPI, db, base, fernet, cleared_keyring
+) -> None:
+    async with await _client(open_app) as client:
+        created = await client.post(
+            "/api/v1/settings/sending-identities",
+            json={
+                "email": " Second.Sender@Example.org ",
+                "display_name": "Second Sender",
+                "physical_postal_address": "2 Main St, City, ST 12345",
+            },
+        )
+        assert created.status_code == 201
+        payload = created.json()
+        assert payload["email"] == "second.sender@example.org"
+        assert payload["health"] == "healthy"
+
+        updated = await client.patch(
+            f"/api/v1/settings/sending-identities/{payload['id']}",
+            json={
+                "email": "changed@example.org",
+                "display_name": "Changed Sender",
+                "physical_postal_address": "3 Main St, City, ST 12345",
+            },
+        )
+        assert updated.status_code == 200
+        assert updated.json()["email"] == "changed@example.org"
+
+    identity = await db.get(SendingIdentity, payload["id"])
+    assert identity is not None
+    assert decrypt_str(fernet, identity.email_enc) == "changed@example.org"
+    assert decrypt_str(fernet, identity.physical_postal_address_enc or "") == (
+        "3 Main St, City, ST 12345"
+    )
+    event = await db.scalar(
+        select(AuditEvent).where(
+            AuditEvent.action == "sending_identity.updated",
+            AuditEvent.entity_id == identity.id,
+        )
+    )
+    assert event is not None
+
+
+async def test_first_sending_identity_creates_owner_after_clean_database(
+    open_app: FastAPI, db, fernet, cleared_keyring
+) -> None:
+    async with await _client(open_app) as client:
+        response = await client.post(
+            "/api/v1/settings/sending-identities",
+            json={
+                "email": "owner@example.org",
+                "display_name": "Real Owner",
+                "physical_postal_address": "4 Main St, City, ST 12345",
+            },
+        )
+    assert response.status_code == 201
+    user = await db.scalar(select(UserAccount))
+    assert user is not None
+    assert decrypt_str(fernet, user.email_enc) == "owner@example.org"
+
+
+async def test_sending_identity_rejects_invalid_and_duplicate_email(
+    open_app: FastAPI, db, base, cleared_keyring
+) -> None:
+    async with await _client(open_app) as client:
+        invalid = await client.post(
+            "/api/v1/settings/sending-identities",
+            json={
+                "email": "not-an-email",
+                "display_name": "Sender",
+                "physical_postal_address": "5 Main St",
+            },
+        )
+        duplicate = await client.post(
+            "/api/v1/settings/sending-identities",
+            json={
+                "email": "owner@x.com",
+                "display_name": "Duplicate",
+                "physical_postal_address": "5 Main St",
+            },
+        )
+    assert invalid.status_code == 400
+    assert invalid.json()["detail"] == "invalid_email"
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == "sending_identity_email_exists"
+
+
+async def test_sending_identity_edit_does_not_clear_manual_halt(
+    open_app: FastAPI, db, base, cleared_keyring
+) -> None:
+    base.identity.health = "halted"
+    await db.commit()
+    async with await _client(open_app) as client:
+        response = await client.patch(
+            f"/api/v1/settings/sending-identities/{base.identity.id}",
+            json={
+                "email": "owner@x.com",
+                "display_name": "Updated Owner",
+                "physical_postal_address": "6 Main St",
+            },
+        )
+    assert response.status_code == 200
+    await db.refresh(base.identity)
+    assert base.identity.health == "halted"
 
 
 # --------------------------------------------------------- sheet registration

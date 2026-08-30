@@ -130,6 +130,7 @@ async def run_once(
             return False
         guard = LeaseGuard()
         session.info["lease_guard"] = guard
+        session.info["clock"] = clock
         renewal_task = asyncio.create_task(
             _renew_loop(
                 session_factory,

@@ -12,11 +12,237 @@ criteria, verification steps and the standing Definition of Done are satisfied.
 - [ ] Documentation describes the resulting current state.
 - [ ] Human review approves the task or checkpoint before merge/deploy.
 
+## Phase S: Stabilize Current Evidence
+
+### S01: Classify and resolve current placeholders
+
+**Status:** Implementation present; closure open for human review. Empty enterprise WIP
+files were removed, and the SBOM/license generator now produces deterministic outputs.
+
+**Description:** Inventory each untracked/staged artifact, preserve intentional owner
+work, and ensure active repository files are either substantive implementation or
+absent. Generated evidence must be reproducible from a reviewed script.
+
+**Acceptance criteria:**
+
+- [ ] Every zero-byte source/migration/test/configuration file has an explicit owner and disposition.
+- [ ] No active import, migration discovery, Compose selection or release job depends on an empty file.
+- [ ] SBOM/license outputs are reproducible and version metadata matches `pyproject.toml`.
+
+**Verification:**
+
+- [ ] Zero-byte scan excludes only documented tool/vendor sentinel files.
+- [ ] `git diff --check` passes and no user-owned change is lost.
+
+**Dependencies:** None
+
+**Files likely touched:** working-tree artifacts listed by `git status`,
+`scripts/generate_sbom.py`, generated evidence files
+
+**Estimated scope:** Small
+
+### S02: Restore migration graph integrity
+
+**Status:** Implementation present; closure open for human review. The empty revision
+was removed, the duplicate request-hash migration was made idempotent, and the graph
+now has one discoverable head.
+
+**Description:** Restore migration discoverability without prematurely applying the
+T21/T22 NOT NULL or RLS contract. Keep expand/backfill and enforcement phases separate.
+
+**Acceptance criteria:**
+
+- [ ] `alembic heads` and `alembic history --verbose` succeed with exactly the intended head.
+- [ ] Clean install and upgrade/downgrade/upgrade use `AUTOMAIL_TEST_DATABASE_URL`.
+- [ ] The enforcement migration is implemented only after T18-T20 prove path scoping.
+
+**Verification:**
+
+- [ ] `tests/db/test_migration.py` runs rather than skips.
+- [ ] Prior committed migration fixtures preserve data and deterministic default-workspace backfill.
+
+**Dependencies:** S01
+
+**Files likely touched:** `alembic/versions/`, `tests/db/test_migration.py`,
+`.github/workflows/ci.yml`, `docs/MIGRATIONS.md`
+
+**Estimated scope:** Small
+
+### S03: Make worker time deterministic
+
+**Status:** Implementation present; closure open for human review. Worker handlers now
+read the runner-injected clock; the CI-equivalent full suite passes.
+
+**Description:** Carry the application/worker clock through send execution and remove
+wall-clock dependence from deterministic tests.
+
+**Acceptance criteria:**
+
+- [ ] Worker handlers use the injected clock for approval, policy and retry decisions.
+- [ ] Campaign-flow and DLQ replay tests pass on dates beyond their fixture timestamp.
+- [ ] A regression test fails if a handler reintroduces a direct wall-clock dependency.
+
+**Verification:**
+
+- [ ] The two currently failing integration tests pass.
+- [ ] Full backend suite passes twice with different frozen dates.
+
+**Dependencies:** None
+
+**Files likely touched:** `app/workers/handlers.py`, worker construction/registry code,
+`tests/integration/test_flow.py`, `tests/integration/test_phase3_ui.py`
+
+**Estimated scope:** Small
+
+### S04: Restore a non-live recovery drill
+
+**Status:** Implementation present; runtime archive evidence remains open. The drill
+restores to a named scratch database and refuses a configured drill target; a real
+encrypted archive drill still must be run and retained.
+
+**Description:** Restore the accepted scratch-database drill, then extend it only with
+non-destructive integrity and reconciliation evidence.
+
+**Acceptance criteria:**
+
+- [ ] Drill decrypts one archive and restores only into a uniquely named scratch database.
+- [ ] Configured production/development database cannot be mutated by the drill.
+- [ ] Sending is halted after restore, resume is refused before reconciliation, and operator confirmation is required.
+
+**Verification:**
+
+- [ ] Failure-injection tests cover missing archive, bad key, corrupt dump and reconciliation failure.
+- [ ] Drill records schema/version, row/blob/hash checks, RPO/RTO and final cleanup.
+
+**Dependencies:** S01
+
+**Files likely touched:** `scripts/restore_drill.py`, `app/services/recovery_service.py`,
+`tests/unit/test_backup.py`, recovery integration tests, `docs/OPERATIONS.md`
+
+**Estimated scope:** Medium
+
+### S05: Restore mandatory CI evidence
+
+**Status:** Implementation present; remote execution evidence remains open. The
+workflow now defines backend, migration, frontend, security and SBOM jobs with
+unexpected-skip rejection.
+
+**Description:** Reinstate separate backend, migration, frontend and security evidence
+jobs with deterministic dependencies and explicit unexpected-skip rejection.
+
+**Acceptance criteria:**
+
+- [ ] Backend unit/integration/failure/security/prompt profiles run with retained summaries.
+- [ ] Migration replay uses `AUTOMAIL_DATABASE_URL` and `AUTOMAIL_TEST_DATABASE_URL` correctly.
+- [ ] Frontend install-from-lock, lint, typecheck/test where available, and production build are mandatory.
+
+**Verification:**
+
+- [ ] Deliberate migration skip, frontend lint failure and backend failure each fail CI.
+- [ ] SBOM generation either produces validated artifacts or is not advertised as a passing gate.
+
+**Dependencies:** S01, S02
+
+**Files likely touched:** `.github/workflows/ci.yml`, `pyproject.toml`,
+`web/package.json`, `tests/db/test_migration.py`, release-status documentation
+
+**Estimated scope:** Medium
+
+### S06: Implement truthful PDF quarantine and scanning
+
+**Status:** Partial implementation; scanner-provider decision and restore evidence
+remain open. Uploads are pending until an attestation is recorded, and clean,
+infected, scanner-error and scanner-unavailable outcomes are persisted explicitly.
+
+**Description:** Separate format validation from malware scanning. New uploads remain
+quarantined until an approved scanner adapter records a verifiable clean result.
+
+**Acceptance criteria:**
+
+- [ ] New uploads cannot become reviewable from extension, MIME and magic checks alone.
+- [ ] Clean, infected, scanner-error and scanner-unavailable outcomes are explicit and fail closed.
+- [ ] Approval/send replays the clean scan result, blob hash and scanner policy version.
+
+**Verification:**
+
+- [ ] Fake-scanner contract tests cover every outcome without real PII.
+- [ ] Backup/restore preserves encrypted bytes, scan evidence and approval binding.
+
+**Dependencies:** T11; owner approves local scanner/provider policy
+
+**Files likely touched:** `app/services/resume_service.py`, resume models/migration,
+scanner adapter, `tests/unit/` and attachment integration tests
+
+**Estimated scope:** Medium
+
+### S07: Restore Compose and container truth
+
+**Status:** Implementation present; startup/health evidence remains open. The default
+Compose file now defines database, migration, web, worker and scheduler roles, and the
+reference image builds as non-root.
+
+**Description:** Keep one unambiguous development Compose entry point and build a
+reference image that can run explicit web, worker, scheduler and migration commands.
+
+**Acceptance criteria:**
+
+- [ ] Default `docker compose config` succeeds and `make db-up` selects the intended file.
+- [ ] Image builds from a clean checkout as a non-root user.
+- [ ] Web, worker, scheduler and migration roles have distinct commands and health behavior.
+
+**Verification:**
+
+- [ ] Clean image build and Compose startup/health smoke tests pass.
+- [ ] No production or HA claim is made from the development Compose profile.
+
+**Dependencies:** S01
+
+**Files likely touched:** `Dockerfile`, Compose files, `Makefile`, container smoke tests,
+`docs/OPERATIONS.md`
+
+**Estimated scope:** Medium
+
+### S08: Reconcile status and evidence
+
+**Status:** Implementation present; final contradiction review and human checkpoint
+remain open. README, readiness and gap-report status now reflect the stabilized code
+and retain unvalidated enterprise claims as targets.
+
+**Description:** Update status documents only from current code and retained evidence,
+using `IMPLEMENTED`, `PARTIAL`, `TARGET`, `DEFERRED`, `BLOCKED` and `UNVALIDATED`
+consistently.
+
+**Acceptance criteria:**
+
+- [ ] Manual intake and selected-batch UI are described as implemented slices with browser evidence pending.
+- [ ] T09, T12, T14, T16 and T17 statuses match their actual closure state.
+- [ ] Every release claim links to current test, migration, browser, provider or restore evidence.
+
+**Verification:**
+
+- [ ] Documentation contradiction review passes across README, readiness, plans and ADR status.
+- [ ] No target or placeholder is presented as shipped implementation.
+
+**Dependencies:** S01-S07
+
+**Files likely touched:** `README.md`, `docs/ENTERPRISE_READINESS.md`,
+`tasks/plan.md`, `tasks/todo.md`, relevant ADR/status references
+
+**Estimated scope:** Small
+
+## Checkpoint S: Trustworthy Baseline
+
+- [ ] S01-S08 satisfy the standing Definition of Done.
+- [ ] Backend, frontend, migration and restore evidence is green and retained.
+- [ ] No live provider or configured database was touched by automated verification.
+- [ ] Owner approves continuation into feature and enterprise phases.
+
 ## Phase A: Personal Send Safety
 
 ### T01: Enforce the sending kill switch at execution time
 
-Status: complete in commit `d8131d2`; focused worker/gate tests and static checks pass.
+**Status:** Implementation present; closure open pending the current full-suite rerun,
+standing Definition of Done and Checkpoint A approval.
 
 **Description:** Make `sending_enabled` a hard invariant at the worker and
 transactional send boundary, including initial and follow-up sends.
@@ -41,7 +267,8 @@ transactional send boundary, including initial and follow-up sends.
 
 ### T02: Make the sealed campaign batch authoritative
 
-Status: complete in the current implementation slice; focused campaign, flow, drafting and UI tests pass.
+**Status:** Implementation present; closure open pending the current full-suite rerun,
+standing Definition of Done and Checkpoint A approval.
 
 **Description:** Require a sealed batch for campaign preparation, outreach creation and
 send-job enqueueing; derive recipients only through batch membership.
@@ -50,7 +277,7 @@ send-job enqueueing; derive recipients only through batch membership.
 
 - [ ] Selecting one of two campaign contacts creates exactly one outreach/job.
 - [ ] Missing, unsealed, foreign-workspace or mismatched-campaign batches are rejected,
-  and legacy UI/API paths cannot fall back to all contacts.
+      and legacy UI/API paths cannot fall back to all contacts.
 - [ ] Batch identity is persisted through outreach, job payload and audit correlation.
 
 **Verification:**
@@ -67,7 +294,8 @@ send-job enqueueing; derive recipients only through batch membership.
 
 ### T03: Enforce one immutable approval decision per draft
 
-Status: complete in the current implementation slice; race, gate and flow tests pass, with a replayable uniqueness migration.
+**Status:** Implementation present; closure open pending current migration replay,
+standing Definition of Done and Checkpoint A approval.
 
 **Description:** Replace check-then-insert approval behavior with a database-backed,
 race-safe invariant and explicit immutable draft-revision semantics.
@@ -92,7 +320,8 @@ race-safe invariant and explicit immutable draft-revision semantics.
 
 ### T04: Make OAuth transport environment-safe
 
-Status: complete in the current implementation slice; OAuth transport, cookie attributes, callback redaction and return-target tests pass.
+**Status:** Implementation present; closure open pending the current full-suite rerun,
+standing Definition of Done and Checkpoint A approval.
 
 **Description:** Restrict insecure OAuth transport to local development and issue secure
 OAuth state cookies in TLS environments.
@@ -126,7 +355,8 @@ OAuth state cookies in TLS environments.
 
 ### T05: Process all Gmail pages before cursor advancement
 
-Status: complete in the current implementation slice; paginated history/fallback transport tests and inbound regression tests pass.
+**Status:** Implementation present; closure open pending the current full-suite rerun,
+standing Definition of Done and Checkpoint B approval.
 
 **Description:** Add `nextPageToken` iteration, durable deduplication and final cursor
 commit semantics to Gmail history and fallback message listing.
@@ -151,7 +381,8 @@ commit semantics to Gmail history and fallback message listing.
 
 ### T06: Reconcile every uncertain provider outcome
 
-Status: complete in the current implementation slice; initial/follow-up exception injection and reconciliation tests pass.
+**Status:** Implementation present; closure open pending the current full-suite rerun,
+standing Definition of Done and Checkpoint B approval.
 
 **Description:** Normalize post-gate exceptions and timeout results into one
 provider-outcome-unknown state with one idempotent reconciliation job.
@@ -176,7 +407,8 @@ provider-outcome-unknown state with one idempotent reconciliation job.
 
 ### T07: Add atomic lease renewal and lost-lease cancellation
 
-Status: complete in the current implementation slice; atomic renewal, stale-worker and cooperative run-loop tests pass.
+**Status:** Implementation present; closure open pending the current full-suite rerun,
+standing Definition of Done and Checkpoint B approval.
 
 **Description:** Renew leases with an ownership-checked atomic update and integrate a
 renewal loop into long-running handlers.
@@ -201,7 +433,8 @@ renewal loop into long-running handlers.
 
 ### T08: Complete the durable operation contract
 
-Status: complete in the current implementation slice; concurrent idempotency, request-hash conflict, lifecycle, cursor and full regression tests pass.
+**Status:** Implementation present; closure open pending the current full-suite rerun,
+standing Definition of Done and Checkpoint B approval.
 
 **Description:** Make operation creation concurrency-safe and define request hashes,
 stable errors, terminal progress behavior and API acceptance semantics.
@@ -211,7 +444,7 @@ stable errors, terminal progress behavior and API acceptance semantics.
 - [ ] Concurrent identical requests return the same operation without an integrity error.
 - [ ] Reusing a key with a different request hash returns a stable conflict.
 - [ ] Async creation returns 202; terminal progress is monotonic and bounded; lists use
-  cursor pagination and versioned response semantics.
+      cursor pagination and versioned response semantics.
 
 **Verification:**
 
@@ -227,7 +460,9 @@ stable errors, terminal progress behavior and API acceptance semantics.
 
 ### T09: Make mandatory release checks explicit in CI
 
-Status: complete in the current implementation slice; CI now separates backend, frontend, migration replay and security/dependency gates with skip rejection.
+**Status:** Reopened. A previous implementation claimed separate mandatory jobs, but
+the current working-tree CI runs only unit/prompt tests, uses the wrong migration
+environment variable and omits frontend, integration and skip-rejection evidence.
 
 **Description:** Add frontend, migration replay, skip enforcement and security/dependency
 checks as separate mandatory CI jobs with retained evidence.
@@ -237,7 +472,7 @@ checks as separate mandatory CI jobs with retained evidence.
 - [ ] Backend, frontend and clean migration jobs all run on pull requests.
 - [ ] Mandatory suites fail on unexpected skips.
 - [ ] Dependency resolution is deterministic and documented; secret/dependency scans
-  block high-confidence or high-severity findings.
+      block high-confidence or high-severity findings.
 
 **Verification:**
 
@@ -262,8 +497,8 @@ checks as separate mandatory CI jobs with retained evidence.
 
 ### T10: Require approval for each follow-up draft
 
-**Status:** Complete in the current implementation slice; follow-up drafts are materialized
-before provider execution and require a distinct content-hash approval.
+**Status:** Implementation present; follow-up drafts are materialized before provider
+execution and require a distinct content-hash approval. Gate S/C remains open.
 
 **Description:** Materialize follow-up drafts before scheduling and require a distinct
 content-hash approval before each follow-up send.
@@ -288,8 +523,8 @@ content-hash approval before each follow-up send.
 
 ### T11: Publish the PDF attachment capability contract
 
-**Status:** Complete in the current implementation slice; adapters publish explicit
-fail-closed PDF capability and campaign approval enforces it.
+**Status:** Implementation present; adapters publish explicit fail-closed PDF capability
+and campaign approval enforces it. Gate S/C remains open.
 
 **Description:** Define provider capability discovery and block attachment mode unless
 the selected adapter supports exact reviewed PDF delivery.
@@ -314,21 +549,24 @@ the selected adapter supports exact reviewed PDF delivery.
 
 ### T12: Store and bind reviewed PDF versions
 
-**Status:** Implementation complete in the current slice; the separate backup/restore
-fixture remains pending before closing this task.
+**Status:** Partial. Validation, encryption and hash binding exist; uploads now remain
+pending until an explicit scanner attestation, while scanner-provider and backup/
+restore evidence remain pending.
 
 **Description:** Add encrypted PDF blob storage, scan/quarantine state and immutable
 version/hash binding from batch to draft approval.
 
 **Acceptance criteria:**
 
-- [x] Only valid, size-bounded, scanned PDF bytes become reviewable.
+- [ ] Only valid, size-bounded, scanned PDF bytes become reviewable.
 - [x] Approval binds blob version, SHA-256 hash and attachment/link mode.
 - [x] Changed, missing or quarantined bytes invalidate approval and block send.
 
 **Verification:**
 
-- [x] Upload, tamper, missing-blob and quarantine tests pass.
+- [x] Upload validation, encryption, tamper and missing-blob tests pass.
+- [x] Scanner/quarantine transition tests cover clean, infected, scanner-error and
+      scanner-unavailable outcomes.
 - [ ] Backup/restore fixture preserves encrypted bytes and metadata integrity.
 
 **Dependencies:** T03, T11
@@ -340,8 +578,7 @@ version/hash binding from batch to draft approval.
 
 ### T13: Deliver the exact approved PDF through Gmail
 
-**Status:** Implementation complete in the current slice; live allowlisted-mailbox
-evidence remains pending.
+**Status:** Implementation present; live allowlisted-mailbox evidence remains pending.
 
 **Description:** Add MIME attachment transport and pre-send hash replay, then prove exact
 delivery to an allowlisted mailbox.
@@ -366,8 +603,8 @@ delivery to an allowlisted mailbox.
 
 ### T14: Add manual and paste-grid recruiter intake
 
-**Status:** Implementation complete in the current slice; live browser interaction
-evidence remains pending.
+**Status:** Partial. Manual/paste intake and row-level validation exist; authoritative
+workspace scoping and live browser/accessibility evidence remain pending.
 
 **Description:** Route manual and pasted rows through the same validation, provenance,
 deduplication, suppression and quarantine pipeline as file imports.
@@ -376,7 +613,7 @@ deduplication, suppression and quarantine pipeline as file imports.
 
 - [x] Manual/paste/file inputs produce equivalent normalized records and provenance.
 - [x] Duplicate, invalid and suppressed rows are reported per row.
-- [x] No input path bypasses import limits or workspace scope.
+- [ ] No input path bypasses import limits or workspace scope.
 
 **Verification:**
 
@@ -391,6 +628,9 @@ deduplication, suppression and quarantine pipeline as file imports.
 **Estimated scope:** Medium
 
 ### T15: Add selected-recipient operations to the primary UI
+
+**Status:** Implementation present; backend and static frontend evidence pass, while
+browser selection/reload evidence and Checkpoint C remain open.
 
 **Description:** Build recipient selection, batch preview and durable preparation
 progress around the authoritative batch and operation resources.
@@ -424,21 +664,23 @@ progress around the authoritative batch and operation resources.
 
 ### T16: Resolve capabilities from active membership
 
-Status: complete; capabilities derive from the persisted membership role via `_authorized_membership` (active membership + role + principal + workspace + org chain), so forged `role_slug`, disabled principals and suspended memberships grant nothing; escalation negative tests pass (`tests/integration/test_tenancy.py`).
+**Status:** Implementation present; closure open. Capabilities derive from persisted
+membership state and focused negative tests pass, but the task remains open until its
+acceptance boxes, full-suite evidence and checkpoint are complete.
 
 **Description:** Remove caller-controlled role authority and derive capabilities from
 the active membership's persisted role and active principal state.
 
 **Acceptance criteria:**
 
-- [ ] Forged `WorkspaceContext.role_slug` cannot elevate permissions.
-- [ ] Disabled principal/membership returns no capabilities.
-- [ ] Capability changes take effect from database state without context forgery.
+- [x] Forged `WorkspaceContext.role_slug` cannot elevate permissions.
+- [x] Disabled principal/membership returns no capabilities.
+- [x] Capability changes take effect from database state without context forgery.
 
 **Verification:**
 
-- [ ] Focused tests: `pytest tests/integration/test_tenancy.py`
-- [ ] Negative tests cover auditor-to-owner escalation attempts.
+- [x] Focused tests: `pytest tests/integration/test_tenancy.py`
+- [x] Negative tests cover auditor-to-owner escalation attempts.
 
 **Dependencies:** None
 
@@ -449,7 +691,9 @@ the active membership's persisted role and active principal state.
 
 ### T17: Introduce authoritative request context dependencies
 
-Status: complete; `app/api/dependencies.py` resolves principal/workspace once per request (`ContextDep`) with an optional `X-Automail-Workspace` selector. Unknown/malformed/foreign workspaces collapse to a shaped 404 (`workspace.not_found`, no existence leak); suspended membership/disabled principal → 403 (`authz.not_authorized`). `require_capability(cap)` builds per-route capability dependencies off the DB catalog. Community token maps only to the default owner membership. Operations router refactored onto the dependency; valid/absent/inactive/foreign HTTP tests pass (`tests/integration/test_auth_context.py`).
+**Status:** Partial. `ContextDep` and capability dependencies exist and the operations
+router has focused context tests. Other protected API/UI routes still use global or
+first-row assumptions, so this task is not complete.
 
 **Description:** Resolve principal, organization and workspace once per request and
 provide reusable query/command capability dependencies.
@@ -482,7 +726,7 @@ slice and reject cross-workspace references.
 - [ ] Campaign, batch, outreach, draft, approval and attempt queries require one workspace.
 - [ ] Jobs cannot reference outreach from another workspace.
 - [ ] Audit entries have authoritative workspace attribution and campaign/outreach lists
-  use bounded cursor pagination.
+      use bounded cursor pagination.
 
 **Verification:**
 
@@ -506,7 +750,7 @@ credentials and provider connections without global first-row lookups.
 - [ ] Contact/import/sync/provider queries cannot cross workspace boundaries.
 - [ ] Import/sync idempotency and provider credential resolution are workspace-scoped.
 - [ ] Raw import PII follows explicit encryption/retention rules and list endpoints use
-  bounded cursor pagination.
+      bounded cursor pagination.
 
 **Verification:**
 
@@ -529,7 +773,7 @@ outbox/inbox, audit records and operational metrics.
 
 - [ ] Job and recurring execution resolve one workspace before handler work.
 - [ ] Operation/audit/metric surfaces reveal no foreign data; runtime idempotency and
-  recurring identities include workspace scope.
+      recurring identities include workspace scope.
 - [ ] Job payloads are versioned and rejected safely when incompatible.
 
 **Verification:**

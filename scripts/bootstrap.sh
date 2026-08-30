@@ -14,7 +14,7 @@ if [ ! -d .venv ]; then
 fi
 uv pip install --python .venv/bin/python -e '.[dev]'
 
-docker compose up -d db
+docker compose -f compose.yml up -d db
 echo "waiting for postgres..."
 for _ in $(seq 1 30); do
   if docker exec automail-db pg_isready -U automail -d automail_dev -q 2>/dev/null; then

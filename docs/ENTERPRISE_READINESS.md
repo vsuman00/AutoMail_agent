@@ -29,11 +29,11 @@ gate is satisfied and linked.
 | FastAPI modular monolith | `IMPLEMENTED` | API, services, domain, providers, workers, and observability packages exist. |
 | PostgreSQL data model and migrations | `IMPLEMENTED` | Alembic migrations and SQLAlchemy models exist. |
 | PostgreSQL job runner | `PARTIAL` | Lease/backoff/DLQ plus lease renewal, expired-lease reclaim, graceful shutdown, worker heartbeats and recurring-beat bootstrap/materialization exist; HA operations and per-workspace fairness remain. |
-| Gmail send adapter | `PARTIAL` | Text send/reconcile/threading paths exist; reviewed PDF attachment delivery is incomplete. |
+| Gmail send adapter | `PARTIAL` | Text send/reconcile/threading paths exist; reviewed PDF delivery now requires scanner attestation, but live mailbox proof remains. |
 | Gmail inbound/reply cancellation | `PARTIAL` | Matching/cancellation logic exists; durable poll beat is seeded but paused by default and production rehearsal remains. |
 | CSV/XLSX import | `IMPLEMENTED` | Mapping, validation, deduplication, and quarantine exist. |
 | Google Sheets synchronization | `PARTIAL` | Connector/sync/conflict model exists; enterprise credential and operational model is incomplete. |
-| Manual recruiter intake | `TARGET` | `source_type='manual'` exists, but the complete API/UI workflow does not. |
+| Manual recruiter intake | `PARTIAL` | Shared manual/paste API importer exists; browser evidence and complete review UX remain. |
 | Immutable draft approval | `IMPLEMENTED` for initial drafts | Follow-up approval and human edit revision workflow are incomplete. |
 | Transactional pre-send gate | `IMPLEMENTED` baseline | Enterprise tenant, policy-bundle, attachment, and evidence-envelope checks are targets. |
 | Candidate claim registry | `IMPLEMENTED` baseline | Sentence-complete proposition coverage is not implemented. |
@@ -47,12 +47,18 @@ gate is satisfied and linked.
 | OIDC/RBAC/service accounts | `TARGET` | RBAC catalog (role/permission/membership) is implemented; OIDC login, session table and enforcement across all commands are not. |
 | Organization/workspace isolation | `PARTIAL` | Tenancy schema (org/workspace/principal/RBAC) implemented and seeded; tenant-owned tables carry backfilled `workspace_id` with scoped queries/context; NOT NULL enforcement and full command-path scoping remain. |
 | PostgreSQL RLS defense in depth | `TARGET` | Not implemented. |
-| Per-workspace envelope encryption/key rotation | `TARGET` | Current single Fernet key is local baseline only. |
+| Per-workspace envelope encryption/key rotation | `TARGET` | Current single Fernet key is local baseline only; no enterprise provider or rotation implementation. |
 | OpenTelemetry | `TARGET` | Current metrics/logging are useful but not an enterprise telemetry contract. |
 | High availability | `DEFERRED` | No HA claim until deployment and failure gates pass. |
 | Kubernetes deployment | `DEFERRED` | Reference container deployment comes first. |
 | Hosted multi-tenant SaaS | `DEFERRED` | Requires separate security, privacy, billing, and operations approval. |
 | Open-source distribution | `BLOCKED` | No root LICENSE is present; license choice is an owner/legal decision. |
+
+The 2026-08-29 stabilization pass additionally verified the local baseline with 346
+backend tests, clean migration replay, backend lint/typecheck, frontend lint/build,
+and a reference Docker image build. These checks do not satisfy live Gmail, browser,
+OIDC, RLS, scanner-provider, restore-archive, telemetry, or independent-security
+release evidence.
 
 ## 3. Supported deployment profiles
 

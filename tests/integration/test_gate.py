@@ -9,7 +9,7 @@ from sqlalchemy import update
 
 from app.core.config import Settings
 from app.core.crypto import encrypt_str
-from app.db.models import Approval, Job, Outreach, SuppressionEntry
+from app.db.models import Approval, Job, Outreach, ProviderConnection, SuppressionEntry
 from app.domain import safety
 from app.providers.fake import FakeProvider
 from app.services import send_orchestrator
@@ -229,3 +229,30 @@ async def test_staging_allowlist_blocks_non_allowlisted(db, base, fernet, pepper
         recipient_allowlist=frozenset({"recruiter@acme.com"}),
     )
     assert attempt.result == "accepted"
+
+
+async def test_gmail_sender_must_match_connected_account(db, base, fernet, pepper, clock) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    db.add(
+        ProviderConnection(
+            user_id=base.user.id,
+            provider="gmail",
+            scopes=[],
+            refresh_token_ref="gmail-refresh-token",
+            account_email="different@gmail.com",
+            status="valid",
+        )
+    )
+    await db.commit()
+    provider = FakeProvider()
+
+    with pytest.raises(GateError, match="sender_not_connected_gmail_account"):
+        await send_orchestrator.execute_send(
+            db,
+            outreach_id=ctx.outreach.id,
+            provider=provider,
+            fernet=fernet,
+            clock=clock,
+            enforce_connected_sender=True,
+        )
+    assert provider.calls == []

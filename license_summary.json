@@ -1,0 +1,114 @@
+{
+  "3-Clause BSD License": [
+    "protobuf"
+  ],
+  "Apache Software License": [
+    "google-api-core",
+    "google-api-python-client",
+    "google-auth",
+    "google-auth-httplib2",
+    "google-auth-oauthlib",
+    "googleapis-common-protos",
+    "proto-plus",
+    "python-multipart",
+    "requests",
+    "uvloop"
+  ],
+  "Apache-2.0": [
+    "freezegun"
+  ],
+  "BSD 3-Clause OR Apache-2.0": [
+    "uritemplate"
+  ],
+  "BSD License": [
+    "httpcore",
+    "httpx",
+    "Jinja2",
+    "nodeenv",
+    "pyasn1_modules",
+    "python-dateutil",
+    "requests-oauthlib"
+  ],
+  "BSD-2-Clause": [
+    "pyasn1"
+  ],
+  "BSD-3-Clause": [
+    "oauthlib",
+    "python-dotenv"
+  ],
+  "ISC License (ISCL)": [
+    "dnspython"
+  ],
+  "MIT": [
+    "cfgv",
+    "charset-normalizer",
+    "identify",
+    "pre_commit",
+    "SQLAlchemy"
+  ],
+  "MIT License": [
+    "annotated-types",
+    "et_xmlfile",
+    "filelock",
+    "h11",
+    "httplib2",
+    "jaraco.classes",
+    "openpyxl",
+    "platformdirs",
+    "pluggy",
+    "pydantic-settings",
+    "python-discovery",
+    "PyYAML",
+    "six",
+    "virtualenv",
+    "watchfiles"
+  ],
+  "Mozilla Public License 2.0 (MPL 2.0)": [
+    "certifi",
+    "pathspec"
+  ],
+  "Python Software Foundation License": [
+    "distlib"
+  ],
+  "Unknown": [
+    "alembic",
+    "annotated-doc",
+    "anyio",
+    "ast_serialize",
+    "asyncpg",
+    "automail",
+    "cffi",
+    "click",
+    "cryptography",
+    "fastapi",
+    "greenlet",
+    "httptools",
+    "idna",
+    "iniconfig",
+    "jaraco.context",
+    "jaraco.functools",
+    "keyring",
+    "librt",
+    "Mako",
+    "MarkupSafe",
+    "more-itertools",
+    "mypy",
+    "mypy_extensions",
+    "packaging",
+    "pycparser",
+    "pydantic",
+    "pydantic_core",
+    "Pygments",
+    "pyparsing",
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "starlette",
+    "types-openpyxl",
+    "typing-inspection",
+    "typing_extensions",
+    "urllib3",
+    "uvicorn",
+    "websockets"
+  ]
+}

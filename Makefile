@@ -1,5 +1,6 @@
 VENV := .venv
 PY := $(VENV)/bin/python
+COMPOSE_FILE := compose.yml
 
 .PHONY: bootstrap db-up db-down dev web test lint fmt typecheck migrate backup restore-drill
 
@@ -7,10 +8,10 @@ bootstrap:        ## one-time setup: venv, deps, docker db, keychain key, migrat
 	bash scripts/bootstrap.sh
 
 db-up:            ## start PostgreSQL 16 in Docker
-	docker compose up -d db
+	docker compose -f $(COMPOSE_FILE) up -d db
 
 db-down:          ## stop the database container (data persists in the volume)
-	docker compose down
+	docker compose -f $(COMPOSE_FILE) down
 
 dev: db-up        ## run the control-plane API with hot reload
 	$(VENV)/bin/uvicorn app.main:app --reload
@@ -37,7 +38,7 @@ seed:             ## dev baseline: owner, identity, profile, claims, template
 	$(PY) scripts/seed_dev.py
 
 clean-data:       ## wipe all test data from database and start fresh
-	$(PY) scripts/clean_data.py
+	$(PY) scripts/clean_data.py --confirm "$(CONFIRM)"
 
 worker:           ## run all workers (send + inbound + reconcile + scheduler + followup + draft_qa + sheet_sync + retention)
 	$(PY) -m app.workers.runner --queues send,inbound,reconcile,scheduler,followup,draft_qa,sheet_sync,retention

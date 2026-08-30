@@ -135,3 +135,26 @@ jobs:
         run: pip-audit
       - name: Security regression tests
         run: pytest -q tests/integration/test_phase6_security.py tests/unit/test_security_tokens.py
+
+  evidence:
+    name: evidence / SBOM and license report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install package metadata
+        run: pip install -e .
+      - name: Generate evidence
+        run: |
+          python scripts/generate_sbom.py
+          test -s sbom.json
+          test -s license_summary.json
+      - name: Upload evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-evidence
+          path: |
+            sbom.json
+            license_summary.json

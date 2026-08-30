@@ -1,0 +1,531 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "license": "Unknown",
+      "name": "alembic",
+      "summary": "A database migration tool for SQLAlchemy.",
+      "version": "1.19.1"
+    },
+    {
+      "license": "Unknown",
+      "name": "annotated-doc",
+      "summary": "Document parameters, class attributes, return types, and variables inline, with Annotated.",
+      "version": "0.0.5"
+    },
+    {
+      "license": "MIT License",
+      "name": "annotated-types",
+      "summary": "Reusable constraint types to use with typing.Annotated",
+      "version": "0.8.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "anyio",
+      "summary": "High-level concurrency and networking framework on top of asyncio or Trio",
+      "version": "4.14.2"
+    },
+    {
+      "license": "Unknown",
+      "name": "ast_serialize",
+      "summary": "Python bindings for mypy AST serialization",
+      "version": "0.8.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "asyncpg",
+      "summary": "An asyncio PostgreSQL driver",
+      "version": "0.31.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "automail",
+      "summary": "Policy-controlled recruiter outreach platform (single-user, zero-infra-cost)",
+      "version": "0.1.0"
+    },
+    {
+      "license": "Mozilla Public License 2.0 (MPL 2.0)",
+      "name": "certifi",
+      "summary": "Python package for providing Mozilla's CA Bundle.",
+      "version": "2026.7.22"
+    },
+    {
+      "license": "Unknown",
+      "name": "cffi",
+      "summary": "Foreign Function Interface for Python calling C code.",
+      "version": "2.1.1"
+    },
+    {
+      "license": "MIT",
+      "name": "cfgv",
+      "summary": "Validate configuration and produce human readable error messages.",
+      "version": "3.5.0"
+    },
+    {
+      "license": "MIT",
+      "name": "charset-normalizer",
+      "summary": "The Real First Universal Charset Detector. Open, modern and actively maintained alternative to Chardet.",
+      "version": "3.5.1"
+    },
+    {
+      "license": "Unknown",
+      "name": "click",
+      "summary": "Composable command line interface toolkit",
+      "version": "8.4.2"
+    },
+    {
+      "license": "Unknown",
+      "name": "cryptography",
+      "summary": "cryptography is a package which provides cryptographic recipes and primitives to Python developers.",
+      "version": "50.0.0"
+    },
+    {
+      "license": "Python Software Foundation License",
+      "name": "distlib",
+      "summary": "Distribution utilities",
+      "version": "0.4.3"
+    },
+    {
+      "license": "ISC License (ISCL)",
+      "name": "dnspython",
+      "summary": "DNS toolkit",
+      "version": "2.8.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "et_xmlfile",
+      "summary": "An implementation of lxml.xmlfile for the standard library",
+      "version": "2.0.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "fastapi",
+      "summary": "FastAPI framework, high performance, easy to learn, fast to code, ready for production",
+      "version": "0.141.1"
+    },
+    {
+      "license": "MIT License",
+      "name": "filelock",
+      "summary": "A platform independent file lock.",
+      "version": "3.32.3"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "freezegun",
+      "summary": "Let your Python tests travel through time",
+      "version": "1.5.5"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-api-core",
+      "summary": "Google API client core library",
+      "version": "2.34.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-api-python-client",
+      "summary": "Google API Client Library for Python",
+      "version": "2.199.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-auth",
+      "summary": "Google Authentication Library",
+      "version": "2.56.3"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-auth-httplib2",
+      "summary": "Google Authentication Library: httplib2 transport",
+      "version": "0.4.1"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "google-auth-oauthlib",
+      "summary": "Google Authentication Library",
+      "version": "1.4.0"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "googleapis-common-protos",
+      "summary": "Common protobufs used in Google APIs",
+      "version": "1.75.1"
+    },
+    {
+      "license": "Unknown",
+      "name": "greenlet",
+      "summary": "Lightweight in-process concurrent programming",
+      "version": "3.5.5"
+    },
+    {
+      "license": "MIT License",
+      "name": "h11",
+      "summary": "A pure-Python, bring-your-own-I/O implementation of HTTP/1.1",
+      "version": "0.16.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "httpcore",
+      "summary": "A minimal low-level HTTP client.",
+      "version": "1.0.9"
+    },
+    {
+      "license": "MIT License",
+      "name": "httplib2",
+      "summary": "A comprehensive HTTP client library.",
+      "version": "0.32.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "httptools",
+      "summary": "A collection of framework independent HTTP protocol utils.",
+      "version": "0.8.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "httpx",
+      "summary": "The next generation HTTP client.",
+      "version": "0.28.1"
+    },
+    {
+      "license": "MIT",
+      "name": "identify",
+      "summary": "File identification library for Python",
+      "version": "2.6.19"
+    },
+    {
+      "license": "Unknown",
+      "name": "idna",
+      "summary": "Internationalized Domain Names in Applications (IDNA)",
+      "version": "3.19"
+    },
+    {
+      "license": "Unknown",
+      "name": "iniconfig",
+      "summary": "brain-dead simple config-ini parsing",
+      "version": "2.3.0"
+    },
+    {
+      "license": "MIT License",
+      "name": "jaraco.classes",
+      "summary": "Utility functions for Python class constructs",
+      "version": "3.4.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "jaraco.context",
+      "summary": "Useful decorators and context managers",
+      "version": "6.1.2"
+    },
+    {
+      "license": "Unknown",
+      "name": "jaraco.functools",
+      "summary": "Functools like those found in stdlib",
+      "version": "4.6.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "Jinja2",
+      "summary": "A very fast and expressive template engine.",
+      "version": "3.1.6"
+    },
+    {
+      "license": "Unknown",
+      "name": "keyring",
+      "summary": "Store and access your passwords safely.",
+      "version": "25.7.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "librt",
+      "summary": "Mypyc runtime library",
+      "version": "0.15.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "Mako",
+      "summary": "A super-fast templating language that borrows the best ideas from the existing templating languages.",
+      "version": "1.4.1"
+    },
+    {
+      "license": "Unknown",
+      "name": "MarkupSafe",
+      "summary": "Safely add untrusted strings to HTML/XML markup.",
+      "version": "3.0.3"
+    },
+    {
+      "license": "Unknown",
+      "name": "more-itertools",
+      "summary": "More routines for operating on iterables, beyond itertools",
+      "version": "11.1.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "mypy",
+      "summary": "Optional static typing for Python",
+      "version": "2.3.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "mypy_extensions",
+      "summary": "Type system extensions for programs checked with the mypy type checker.",
+      "version": "1.1.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "nodeenv",
+      "summary": "Node.js virtual environment builder",
+      "version": "1.10.0"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "oauthlib",
+      "summary": "A generic, spec-compliant, thorough implementation of the OAuth request-signing logic",
+      "version": "3.3.1"
+    },
+    {
+      "license": "MIT License",
+      "name": "openpyxl",
+      "summary": "A Python library to read/write Excel 2010 xlsx/xlsm files",
+      "version": "3.1.5"
+    },
+    {
+      "license": "Unknown",
+      "name": "packaging",
+      "summary": "Core utilities for Python packages",
+      "version": "26.3"
+    },
+    {
+      "license": "Mozilla Public License 2.0 (MPL 2.0)",
+      "name": "pathspec",
+      "summary": "Utility library for gitignore style pattern matching of file paths.",
+      "version": "1.1.1"
+    },
+    {
+      "license": "MIT License",
+      "name": "platformdirs",
+      "summary": "A small Python package for determining appropriate platform-specific dirs, e.g. a `user data dir`.",
+      "version": "4.11.3"
+    },
+    {
+      "license": "MIT License",
+      "name": "pluggy",
+      "summary": "plugin and hook calling mechanisms for python",
+      "version": "1.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "pre_commit",
+      "summary": "A framework for managing and maintaining multi-language pre-commit hooks.",
+      "version": "4.6.2"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "proto-plus",
+      "summary": "Beautiful, Pythonic protocol buffers",
+      "version": "1.28.3"
+    },
+    {
+      "license": "3-Clause BSD License",
+      "name": "protobuf",
+      "summary": "",
+      "version": "7.36.0"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "pyasn1",
+      "summary": "Pure-Python implementation of ASN.1 types and DER/BER/CER codecs (X.208)",
+      "version": "0.6.4"
+    },
+    {
+      "license": "BSD License",
+      "name": "pyasn1_modules",
+      "summary": "A collection of ASN.1-based protocols modules",
+      "version": "0.4.2"
+    },
+    {
+      "license": "Unknown",
+      "name": "pycparser",
+      "summary": "C parser in Python",
+      "version": "3.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "pydantic",
+      "summary": "Data validation using Python type hints",
+      "version": "2.13.4"
+    },
+    {
+      "license": "MIT License",
+      "name": "pydantic-settings",
+      "summary": "Settings management using Pydantic",
+      "version": "2.15.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "pydantic_core",
+      "summary": "Core functionality for Pydantic validation and serialization",
+      "version": "2.46.4"
+    },
+    {
+      "license": "Unknown",
+      "name": "Pygments",
+      "summary": "Pygments is a syntax highlighting package written in Python.",
+      "version": "2.20.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "pyparsing",
+      "summary": "pyparsing - Classes and methods to define and execute parsing grammars",
+      "version": "3.3.2"
+    },
+    {
+      "license": "Unknown",
+      "name": "pytest",
+      "summary": "pytest: simple powerful testing with Python",
+      "version": "9.1.1"
+    },
+    {
+      "license": "Unknown",
+      "name": "pytest-asyncio",
+      "summary": "Pytest support for asyncio",
+      "version": "1.4.0"
+    },
+    {
+      "license": "BSD License",
+      "name": "python-dateutil",
+      "summary": "Extensions to the standard Python datetime module",
+      "version": "2.9.0.post0"
+    },
+    {
+      "license": "MIT License",
+      "name": "python-discovery",
+      "summary": "Python interpreter discovery",
+      "version": "1.5.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "python-dotenv",
+      "summary": "Read key-value pairs from a .env file and set them as environment variables",
+      "version": "1.2.3"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "python-multipart",
+      "summary": "A streaming multipart parser for Python",
+      "version": "0.0.32"
+    },
+    {
+      "license": "MIT License",
+      "name": "PyYAML",
+      "summary": "YAML parser and emitter for Python",
+      "version": "6.0.3"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "requests",
+      "summary": "Python HTTP for Humans.",
+      "version": "2.34.2"
+    },
+    {
+      "license": "BSD License",
+      "name": "requests-oauthlib",
+      "summary": "OAuthlib authentication support for Requests.",
+      "version": "2.0.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "ruff",
+      "summary": "An extremely fast Python linter and code formatter, written in Rust.",
+      "version": "0.16.3"
+    },
+    {
+      "license": "MIT License",
+      "name": "six",
+      "summary": "Python 2 and 3 compatibility utilities",
+      "version": "1.17.0"
+    },
+    {
+      "license": "MIT",
+      "name": "SQLAlchemy",
+      "summary": "Database Abstraction Library",
+      "version": "2.0.52"
+    },
+    {
+      "license": "Unknown",
+      "name": "starlette",
+      "summary": "The little ASGI library that shines.",
+      "version": "1.6.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "types-openpyxl",
+      "summary": "Typing stubs for openpyxl",
+      "version": "3.1.5.20260807"
+    },
+    {
+      "license": "Unknown",
+      "name": "typing-inspection",
+      "summary": "Runtime typing introspection tools",
+      "version": "0.4.4"
+    },
+    {
+      "license": "Unknown",
+      "name": "typing_extensions",
+      "summary": "Backported and Experimental Type Hints for Python 3.9+",
+      "version": "4.16.0"
+    },
+    {
+      "license": "BSD 3-Clause OR Apache-2.0",
+      "name": "uritemplate",
+      "summary": "Implementation of RFC 6570 URI Templates",
+      "version": "4.2.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "urllib3",
+      "summary": "HTTP library with thread-safe connection pooling, file post, and more.",
+      "version": "2.7.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "uvicorn",
+      "summary": "The lightning-fast ASGI server.",
+      "version": "0.52.4"
+    },
+    {
+      "license": "Apache Software License",
+      "name": "uvloop",
+      "summary": "Fast implementation of asyncio event loop on top of libuv",
+      "version": "0.22.1"
+    },
+    {
+      "license": "MIT License",
+      "name": "virtualenv",
+      "summary": "Virtual Python Environment builder",
+      "version": "21.7.4"
+    },
+    {
+      "license": "MIT License",
+      "name": "watchfiles",
+      "summary": "Simple, modern and high performance file watching and code reload in python.",
+      "version": "1.2.0"
+    },
+    {
+      "license": "Unknown",
+      "name": "websockets",
+      "summary": "An implementation of the WebSocket Protocol (RFC 6455 & 7692)",
+      "version": "17.0.1"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "name": "AutoMail",
+      "type": "application",
+      "version": "0.1.0"
+    }
+  },
+  "serialNumber": "urn:uuid:automail-release-sbom",
+  "specVersion": "1.5",
+  "version": 1
+}

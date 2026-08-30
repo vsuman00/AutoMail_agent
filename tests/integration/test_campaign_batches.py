@@ -54,6 +54,20 @@ def test_campaign_creation_contract_requires_explicit_contacts() -> None:
         )
 
 
+async def test_campaign_rejects_sender_that_is_not_ready(db, base) -> None:
+    base.identity.health = "auth_failed"
+    await db.commit()
+    with pytest.raises(campaign_service.CampaignError, match="sending_identity_not_ready"):
+        await campaign_service.create_campaign(
+            db,
+            name="blocked-sender",
+            template_version_id=base.tv.id,
+            sending_identity_id=base.identity.id,
+            contact_ids=[uuid.uuid4()],
+            actor="user:owner",
+        )
+
+
 async def test_resume_is_encrypted_reviewed_and_hash_bound(db, base, fernet) -> None:
     version = await resume_service.upload_resume(
         db,
@@ -68,6 +82,17 @@ async def test_resume_is_encrypted_reviewed_and_hash_bound(db, base, fernet) -> 
     asset = await db.get(ResumeAsset, version.asset_id)
     assert asset is not None and asset.blob_enc is not None and asset.blob_enc != PDF_BYTES.decode()
     assert version.is_approved is False
+    await resume_service.record_scan_result(
+        db,
+        asset_id=version.asset_id,
+        result=resume_service.ScanResult(
+            outcome="clean",
+            content_sha256=asset.sha256,
+            scanner_name="test-scanner",
+            scanner_version="1.0",
+            policy_version="test-pdf-v1",
+        ),
+    )
     await resume_service.approve_resume(db, version=version, fernet=fernet)
     _, _, restored = await resume_service.verify_reviewed_resume(
         db, version_id=version.id, fernet=fernet
@@ -103,9 +128,20 @@ async def test_approved_pdf_is_delivered_as_the_exact_provider_attachment(
         max_bytes=1024,
         fernet=fernet,
     )
-    await resume_service.approve_resume(db, version=version, fernet=fernet)
     asset = await db.get(ResumeAsset, version.asset_id)
     assert asset is not None
+    await resume_service.record_scan_result(
+        db,
+        asset_id=version.asset_id,
+        result=resume_service.ScanResult(
+            outcome="clean",
+            content_sha256=asset.sha256,
+            scanner_name="test-scanner",
+            scanner_version="1.0",
+            policy_version="test-pdf-v1",
+        ),
+    )
+    await resume_service.approve_resume(db, version=version, fernet=fernet)
     batch = await campaign_service.create_batch(
         db,
         campaign=campaign,

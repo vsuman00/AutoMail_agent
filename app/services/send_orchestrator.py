@@ -34,6 +34,7 @@ from app.db.models import (
     MessageDraft,
     OutboxEvent,
     Outreach,
+    ProviderConnection,
     SendAttempt,
     SendingIdentity,
     SuppressionEntry,
@@ -73,6 +74,21 @@ class RateLimitExceeded(RuntimeError):
         self.retry_after = retry_after
 
 
+async def _assert_connected_sender(session: AsyncSession, *, sender: str, enforce: bool) -> None:
+    if not enforce:
+        return
+    gmail = await session.scalar(
+        select(ProviderConnection).where(ProviderConnection.provider == "gmail")
+    )
+    if (
+        gmail is None
+        or gmail.status != "valid"
+        or not gmail.account_email
+        or sender.casefold() != gmail.account_email.casefold()
+    ):
+        raise GateError("sender_not_connected_gmail_account")
+
+
 async def _schedule_reconciliation(
     session: AsyncSession,
     *,
@@ -108,6 +124,7 @@ async def execute_send(
     fernet: Fernet,
     clock: Clock,
     recipient_allowlist: frozenset[str] | None = None,
+    enforce_connected_sender: bool = False,
     lease_check: Callable[[], Awaitable[None]] | None = None,
 ) -> SendAttempt:
     """`recipient_allowlist` is set in staging (D23): recipients outside it are
@@ -224,6 +241,7 @@ async def execute_send(
         raise GateError(f"campaign_not_running:{campaign.state}")
     if identity.health != "healthy":
         raise GateError(f"identity_not_healthy:{identity.health}")
+    await _assert_connected_sender(session, sender=sender, enforce=enforce_connected_sender)
     if not identity.physical_postal_address_enc:
         raise GateError("sender_postal_address_missing")
 
@@ -242,21 +260,24 @@ async def execute_send(
     ok, remaining = await ratelimit.consume_tokens(session, buckets)
     if not ok:
         raise RateLimitExceeded("daily cap reached — requeue next window")
+    gate_checks = [
+        "approval_valid",
+        "hash_match",
+        "not_suppressed",
+        "controls_clear",
+        "campaign_running",
+        "identity_healthy",
+        "address_set",
+        "rate_ok",
+    ]
+    if enforce_connected_sender:
+        gate_checks.insert(6, "sender_matches_connected_account")
     attempt = SendAttempt(
         outreach_id=outreach.id,
         stage="initial",
         idempotency_key=f"initial:{outreach.id}",
         gate_snapshot={
-            "checks": [
-                "approval_valid",
-                "hash_match",
-                "not_suppressed",
-                "controls_clear",
-                "campaign_running",
-                "identity_healthy",
-                "address_set",
-                "rate_ok",
-            ],
+            "checks": gate_checks,
             "bucket_remaining": remaining,
             "at": now.isoformat(),
         },
@@ -420,6 +441,7 @@ async def execute_followup_send(
     fernet: Fernet,
     clock: Clock,
     recipient_allowlist: frozenset[str] | None = None,
+    enforce_connected_sender: bool = False,
     lease_check: Callable[[], Awaitable[None]] | None = None,
 ) -> SendAttempt:
     """Follow-up gate (ARCH §11.3) with a distinct review/approval boundary.
@@ -500,6 +522,7 @@ async def execute_followup_send(
         raise GateError(f"campaign_not_running:{campaign.state}")
     if identity.health != "healthy":
         raise GateError(f"identity_not_healthy:{identity.health}")
+    await _assert_connected_sender(session, sender=sender, enforce=enforce_connected_sender)
     if not identity.physical_postal_address_enc:
         raise GateError("sender_postal_address_missing")
     if outreach.followup_count >= campaign.max_followups:
@@ -624,22 +647,25 @@ async def execute_followup_send(
     ok, remaining = await ratelimit.consume_tokens(session, buckets)
     if not ok:
         raise RateLimitExceeded("daily cap reached — requeue next window")
+    gate_checks = [
+        "followup_approval_valid",
+        "followup_hash_match",
+        "not_suppressed",
+        "controls_clear",
+        "campaign_running",
+        "identity_healthy",
+        "address_set",
+        "followup_limit_ok",
+        "rate_ok",
+    ]
+    if enforce_connected_sender:
+        gate_checks.insert(6, "sender_matches_connected_account")
     attempt = SendAttempt(
         outreach_id=outreach.id,
         stage="followup_1",
         idempotency_key=f"followup_1:{outreach.id}",
         gate_snapshot={
-            "checks": [
-                "followup_approval_valid",
-                "followup_hash_match",
-                "not_suppressed",
-                "controls_clear",
-                "campaign_running",
-                "identity_healthy",
-                "address_set",
-                "followup_limit_ok",
-                "rate_ok",
-            ],
+            "checks": gate_checks,
             "bucket_remaining": remaining,
             "at": now.isoformat(),
         },

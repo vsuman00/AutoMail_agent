@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.routes.ui_sync import DEFAULT_DIRECTION_MATRIX, parse_header_map
 from app.core.clock import Clock
 from app.core.config import Settings
-from app.core.crypto import resolve_master_key
+from app.core.crypto import get_fernet, resolve_master_key
 from app.core.oauth import (
     GMAIL,
     SHEETS,
@@ -37,6 +37,7 @@ from app.domain import audit
 from app.providers.base import provider_capabilities_for_kind
 from app.providers.factory import CLIENT_SECRET_PATH, KEYRING_GMAIL_ITEM
 from app.providers.gmail_api import GMAIL_SCOPES, GoogleApiTransport
+from app.services import sending_identity_service
 from app.sync.google_sheets import (
     KEYRING_SHEETS_ITEM,
     SHEETS_SCOPES,
@@ -175,6 +176,9 @@ async def complete_gmail(
     conn.status = "valid"
     conn.account_email = info["email"]
     conn.last_verified_at = clock.now()
+    await sending_identity_service.reconcile_gmail_identity_health(
+        db, info["email"], fernet=get_fernet(env=settings.env)
+    )
     await audit.record(
         db,
         actor="user:owner",
@@ -194,6 +198,9 @@ async def verify_gmail(db: AsyncSession, settings: Settings, clock: Clock) -> di
         conn.status = "valid"
         conn.account_email = info["email"]
         conn.last_verified_at = clock.now()
+        await sending_identity_service.reconcile_gmail_identity_health(
+            db, info["email"], fernet=get_fernet(env=settings.env)
+        )
         await db.flush()
         await db.commit()
     return {"ok": True, **info}

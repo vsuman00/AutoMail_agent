@@ -155,6 +155,9 @@ async def create_campaign(
 ) -> Campaign:
     if not contact_ids:
         raise CampaignError("campaign requires an explicit non-empty contact selection")
+    identity = await session.get(SendingIdentity, sending_identity_id)
+    if identity is None or identity.health != "healthy":
+        raise CampaignError("sending_identity_not_ready")
     selected_contact_ids = sorted(set(contact_ids))
     campaign = Campaign(
         name=name,

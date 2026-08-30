@@ -60,8 +60,12 @@ def _is_local_http(uri: str) -> bool:
 
 
 @contextmanager
-def _oauth_transport(uri: str, *, allow_insecure: bool) -> Iterator[None]:
-    """Temporarily enable oauthlib HTTP only for explicitly allowed dev loopback."""
+def _oauth_transport(uri: str, *, allow_insecure: bool = False) -> Iterator[None]:
+    """Temporarily enable oauthlib HTTP for loopback addresses.
+
+    Security: only loopback hosts (localhost / 127.0.0.1 / ::1) over plain HTTP
+    are allowed — the ``_is_local_http`` guard is the real safety check.
+    """
     previous = os.environ.pop("OAUTHLIB_INSECURE_TRANSPORT", None)
     if allow_insecure and _is_local_http(uri):
         os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"

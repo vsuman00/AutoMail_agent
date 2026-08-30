@@ -8,22 +8,27 @@ refresh token to Keychain, and redirects back here. Every Gmail/Sheets connect
 forces a fresh Google consent (the user's requirement).
 """
 
+import uuid
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from app.api.dependencies import ContextDep, require_capability
 from app.api.routes.ui import Db, render
-from app.core.crypto import resolve_master_key
+from app.core.crypto import get_fernet, get_pepper, resolve_master_key
 from app.core.oauth import STATE_TTL_SECONDS, unsign_state
-from app.services import integrations
+from app.services import integrations, sending_identity_service
 from app.services.integrations import IntegrationError
+from app.services.sending_identity_service import SendingIdentityError
+from app.services.tenancy import WorkspaceContext
 from app.sync.google_sheets import extract_spreadsheet_id
 
 router = APIRouter(tags=["ui-settings"])
 
 STATE_COOKIE = "automail_oauth_state"
+SettingsManageDep = Annotated[WorkspaceContext, Depends(require_capability("settings.manage"))]
 
 
 def _base(request: Request) -> str:
@@ -73,9 +78,69 @@ def _safe_return(path: str | None) -> str | None:
 
 
 @router.get("/ui/settings", response_class=HTMLResponse)
-async def settings_page(request: Request, db: Db) -> HTMLResponse:
+async def settings_page(request: Request, db: Db, context: ContextDep) -> HTMLResponse:
     status = await integrations.settings_status(db, request.app.state.settings)
+    status["sending_identities"] = await sending_identity_service.list_identities(
+        db,
+        context=context,
+        fernet=get_fernet(env=request.app.state.settings.env),
+        settings=request.app.state.settings,
+    )
     return render(request, "settings.html", {"status": status})
+
+
+@router.post("/ui/settings/sending-identities")
+async def create_sending_identity(
+    request: Request,
+    db: Db,
+    context: SettingsManageDep,
+    email: Annotated[str, Form()],
+    display_name: Annotated[str, Form()],
+    physical_postal_address: Annotated[str, Form()],
+) -> RedirectResponse:
+    try:
+        await sending_identity_service.create_identity(
+            db,
+            context=context,
+            settings=request.app.state.settings,
+            fernet=get_fernet(env=request.app.state.settings.env),
+            pepper=get_pepper(env=request.app.state.settings.env),
+            email=email,
+            display_name=display_name,
+            physical_postal_address=physical_postal_address,
+        )
+    except SendingIdentityError as exc:
+        await db.rollback()
+        return _back("/ui/settings", error=str(exc))
+    return _back("/ui/settings", ok="sending_identity_added")
+
+
+@router.post("/ui/settings/sending-identities/{identity_id}")
+async def update_sending_identity(
+    request: Request,
+    db: Db,
+    context: SettingsManageDep,
+    identity_id: uuid.UUID,
+    email: Annotated[str, Form()],
+    display_name: Annotated[str, Form()],
+    physical_postal_address: Annotated[str, Form()],
+) -> RedirectResponse:
+    try:
+        await sending_identity_service.update_identity(
+            db,
+            identity_id=identity_id,
+            context=context,
+            settings=request.app.state.settings,
+            fernet=get_fernet(env=request.app.state.settings.env),
+            pepper=get_pepper(env=request.app.state.settings.env),
+            email=email,
+            display_name=display_name,
+            physical_postal_address=physical_postal_address,
+        )
+    except SendingIdentityError as exc:
+        await db.rollback()
+        return _back("/ui/settings", error=str(exc))
+    return _back("/ui/settings", ok="sending_identity_updated")
 
 
 @router.post("/ui/settings/gmail/connect")

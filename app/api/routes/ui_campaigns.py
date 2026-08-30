@@ -42,7 +42,11 @@ async def list_campaigns(request: Request, db: Db) -> HTMLResponse:
             .where(TemplateVersion.active.is_(True), TemplateVersion.lint_status == "passed")
         )
     ).all()
-    identities = (await db.execute(select(SendingIdentity))).scalars().all()
+    identities = (
+        (await db.execute(select(SendingIdentity).where(SendingIdentity.health == "healthy")))
+        .scalars()
+        .all()
+    )
     contacts = (await db.execute(select(Contact).order_by(Contact.display_name))).scalars().all()
     return render(
         request,
@@ -191,7 +195,6 @@ async def _generate_drafts(
 ) -> None:
     from app.agents.gateway import Gateway, ProviderNotConfigured, provider_for
     from app.api.routes.ui import _fernet
-    from app.core.clock import SystemClock
     from app.db.models import CandidateClaim, CandidateProfile, Company
 
     settings = request.app.state.settings
@@ -218,7 +221,7 @@ async def _generate_drafts(
     if settings.llm_mode != "off":
         try:
             gateway = Gateway(
-                provider=provider_for(settings), settings=settings, clock=SystemClock()
+                provider=provider_for(settings), settings=settings, clock=request.app.state.clock
             )
         except ProviderNotConfigured:
             gateway = None  # no key wired — deterministic drafting continues

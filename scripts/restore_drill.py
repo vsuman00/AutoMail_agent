@@ -19,6 +19,7 @@ import gzip
 import subprocess
 import sys
 import tempfile
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -33,7 +34,7 @@ from app.db.session import make_session_factory
 from app.services import recovery_service
 from app.services.recovery_service import RecoveryError
 
-DRILL_DB = "automail_restore_drill"
+DRILL_DB_PREFIX = "automail_restore_drill_"
 
 
 def _libpq(url: str) -> str:
@@ -43,7 +44,31 @@ def _libpq(url: str) -> str:
 def _admin_url(url: str) -> str:
     """Same server, `postgres` database — for CREATE/DROP DATABASE."""
     base, _, _ = _libpq(url).rpartition("/")
+    if not base:
+        raise RuntimeError("database URL is missing a server component")
     return f"{base}/postgres"
+
+
+def _scratch_database_url(url: str, *, database_name: str | None = None) -> str:
+    """Return a unique isolated restore target and reject a configured drill target."""
+    libpq_url = _libpq(url)
+    base, _, configured_database = libpq_url.rpartition("/")
+    if not base or not configured_database:
+        raise RuntimeError("database URL is missing a database name")
+    configured_name = configured_database.split("?", 1)[0]
+    if configured_name.startswith(DRILL_DB_PREFIX):
+        raise RuntimeError("configured database cannot be the restore-drill target")
+    scratch_name = database_name or f"{DRILL_DB_PREFIX}{uuid.uuid4().hex[:12]}"
+    if not scratch_name.startswith(DRILL_DB_PREFIX):
+        raise RuntimeError("restore-drill database name must use the scratch prefix")
+    return f"{base}/{scratch_name}".replace("postgresql:", "postgresql+asyncpg:")
+
+
+def _scratch_name(url: str) -> str:
+    name = _libpq(url).rpartition("/")[2].split("?", 1)[0]
+    if not name.startswith(DRILL_DB_PREFIX):
+        raise RuntimeError("refusing to clean a non-scratch database")
+    return name
 
 
 def _run(cmd: list[str], *, stdin_path: Path | None = None) -> None:
@@ -74,20 +99,81 @@ def restore_archive(archive: Path, *, env: str, database_url: str, workdir: Path
     )
 
     admin = _admin_url(database_url)
-    scratch = f"{_libpq(database_url).rpartition('/')[0]}/{DRILL_DB}"
+    scratch = _scratch_database_url(database_url)
+    scratch_name = _scratch_name(scratch)
     if _psql_available():
-        drop_sql = f'DROP DATABASE IF EXISTS "{DRILL_DB}"'
+        drop_sql = f'DROP DATABASE IF EXISTS "{scratch_name}"'
         _run(["psql", admin, "-v", "ON_ERROR_STOP=1", "-c", drop_sql])
-        _run(["psql", admin, "-v", "ON_ERROR_STOP=1", "-c", f'CREATE DATABASE "{DRILL_DB}"'])
+        _run(
+            [
+                "psql",
+                admin,
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                f'CREATE DATABASE "{scratch_name}"',
+            ]
+        )
         _run(["psql", scratch, "-v", "ON_ERROR_STOP=1", "-q", "-f", str(sql_path)])
     else:  # fall back to the Docker container's client (bootstrap starts it)
-        _run(["docker", "exec", "automail-db", "dropdb", "-U", "automail", "--if-exists", DRILL_DB])
-        _run(["docker", "exec", "automail-db", "createdb", "-U", "automail", DRILL_DB])
         _run(
-            ["docker", "exec", "-i", "automail-db", "psql", "-U", "automail", "-q", "-d", DRILL_DB],
+            [
+                "docker",
+                "exec",
+                "automail-db",
+                "dropdb",
+                "-U",
+                "automail",
+                "--if-exists",
+                scratch_name,
+            ]
+        )
+        _run(["docker", "exec", "automail-db", "createdb", "-U", "automail", scratch_name])
+        _run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                "automail-db",
+                "psql",
+                "-U",
+                "automail",
+                "-q",
+                "-d",
+                scratch_name,
+            ],
             stdin_path=sql_path,
         )
-    return scratch.replace("postgresql:", "postgresql+asyncpg:")
+    return scratch
+
+
+def drop_scratch_database(database_url: str, scratch_url: str) -> None:
+    """Drop only a database produced by :func:`restore_archive`."""
+    scratch_name = _scratch_name(scratch_url)
+    if _psql_available():
+        _run(
+            [
+                "psql",
+                _admin_url(database_url),
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                f'DROP DATABASE IF EXISTS "{scratch_name}"',
+            ]
+        )
+    else:
+        _run(
+            [
+                "docker",
+                "exec",
+                "automail-db",
+                "dropdb",
+                "-U",
+                "automail",
+                "--if-exists",
+                scratch_name,
+            ]
+        )
 
 
 async def drill(scratch_url: str, *, archive_name: str, operator: str) -> dict[str, object]:
@@ -117,15 +203,19 @@ async def drill(scratch_url: str, *, archive_name: str, operator: str) -> dict[s
                 report["refusal"] = str(exc)
             await session.rollback()
 
-            run = await recovery_service.open_run(session)
-            assert run is not None
-            counts = await recovery_service.reconcile(session, run=run, clock=clock)
+            open_recovery = await recovery_service.open_run(session)
+            assert open_recovery is not None
+            counts = await recovery_service.reconcile(session, run=open_recovery, clock=clock)
             report["reconcile_counts"] = counts
-            await recovery_service.confirm(session, run=run, operator=operator, clock=clock)
-            await recovery_service.resume(session, run=run, operator=operator, clock=clock)
+            await recovery_service.confirm(
+                session, run=open_recovery, operator=operator, clock=clock
+            )
+            await recovery_service.resume(
+                session, run=open_recovery, operator=operator, clock=clock
+            )
             await session.commit()
-            report["state"] = run.state
-            report["checklist"] = recovery_service.checklist(run)
+            report["state"] = open_recovery.state
+            report["checklist"] = recovery_service.checklist(open_recovery)
     finally:
         await engine.dispose()
     return report
@@ -149,6 +239,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(f"restore drill @ {datetime.now(UTC).isoformat()}")
+    scratch_url: str | None = None
+    report: dict[str, object] = {}
+    drill_error: Exception | None = None
     with tempfile.TemporaryDirectory() as tmp:
         try:
             scratch_url = restore_archive(
@@ -159,7 +252,18 @@ def main(argv: list[str] | None = None) -> int:
             )
         except Exception as exc:  # noqa: BLE001 — drill must report, not traceback
             print(f"DRILL FAILED: {exc}", file=sys.stderr)
-            return 1
+            drill_error = exc
+
+    cleanup_error: Exception | None = None
+    if scratch_url is not None and not args.keep_db:
+        try:
+            drop_scratch_database(settings.database_url, scratch_url)
+            print("  scratch database dropped")
+        except Exception as exc:  # noqa: BLE001 — cleanup failure is part of drill evidence
+            print(f"DRILL CLEANUP FAILED: {exc}", file=sys.stderr)
+            cleanup_error = exc
+    if drill_error is not None or cleanup_error is not None:
+        return 1
 
     ok = bool(report.get("halted_on_restore")) and bool(
         report.get("resume_refused_before_reconcile")
@@ -169,30 +273,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  resume refused first:   {report.get('resume_refused_before_reconcile')}")
     print(f"  reconcile counts:       {report.get('reconcile_counts')}")
     print(f"  final state:            {report.get('state')}")
-    if not args.keep_db:
-        if _psql_available():
-            _run(
-                [
-                    "psql",
-                    _admin_url(settings.database_url),
-                    "-c",
-                    f'DROP DATABASE IF EXISTS "{DRILL_DB}"',
-                ]
-            )
-        else:
-            _run(
-                [
-                    "docker",
-                    "exec",
-                    "automail-db",
-                    "dropdb",
-                    "-U",
-                    "automail",
-                    "--if-exists",
-                    DRILL_DB,
-                ]
-            )
-        print("  scratch database dropped")
     print("DRILL PASSED (criterion 12 enforced)" if ok else "DRILL FAILED")
     return 0 if ok and report.get("state") == "resumed" else 1
 

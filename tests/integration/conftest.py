@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.db.models  # noqa: F401 — register all models
@@ -95,7 +96,11 @@ def clock() -> FrozenClock:
 async def db_factory(master_key: str):
     engine = create_async_engine(TEST_URL)
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        # Migration tests leave database-level workspace FKs that may not be
+        # represented by the current ORM metadata. Drop the isolated test
+        # schema with CASCADE so fixture cleanup cannot depend on drop ordering.
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     yield factory

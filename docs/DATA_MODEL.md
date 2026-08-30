@@ -86,7 +86,9 @@ Verified facts. Drafts may only use `status='active' and verified_by_user=true`.
 | resume_asset.storage_path | text | local encrypted blob path (ADR-017) |
 | resume_asset.mime_type | text | validated; PDF only by default (O5) |
 | resume_asset.size_bytes | int | max 5 MB |
-| resume_asset.scan_status | text | `pending`, `clean`, `infected`, `unscannable` — pre-send gate requires `clean` |
+| resume_asset.scan_status | text | `pending`, `clean`, `infected`, `scanner_error`, `scanner_unavailable` — pre-send gate requires an attested `clean` |
+| resume_asset.scan_sha256 / scanner_name / scanner_version | text | clean-result hash and scanner identity; must be present for approval |
+| resume_asset.scan_policy_version / scan_detail / scanned_at | text/timestamptz | policy provenance, bounded diagnostic and attestation time |
 | resume_asset.sha256 | text | |
 | resume_version.id | uuid | points at asset + `label` ("2026-08 master"), `is_approved` |
 
@@ -795,6 +797,5 @@ supports active/decrypt-only/retired states and auditable backfill progress.
 
 This data model supports compliance workflows; it does not itself constitute legal
 compliance or certification.
-
 
 
