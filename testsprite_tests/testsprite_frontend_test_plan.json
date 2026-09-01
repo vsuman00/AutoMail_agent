@@ -1,0 +1,1187 @@
+[
+  {
+    "id": "TC001",
+    "title": "Create a campaign from the campaigns list",
+    "description": "A campaign manager can create a campaign from the campaigns page using a profile and sending identity and then see it appear in the campaign list.",
+    "category": "Campaign lifecycle",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /campaigns"
+      },
+      {
+        "type": "action",
+        "description": "Create a new campaign using a profile and sending identity"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the new campaign appears in the campaign list"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC002",
+    "title": "Import contacts from pasted rows and review intake results",
+    "description": "An operator can paste structured contact rows, submit them, and review the resulting intake summary counts.",
+    "category": "Contact intake",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /import"
+      },
+      {
+        "type": "action",
+        "description": "Paste valid structured contact rows into the intake area"
+      },
+      {
+        "type": "action",
+        "description": "Select the pasted rows source"
+      },
+      {
+        "type": "action",
+        "description": "Submit the intake"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an intake summary is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify imported, duplicate, suppressed, or quarantined counts are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC003",
+    "title": "Set a scoped or global sending halt",
+    "description": "An operator can place sending on hold from the controls page and see the halt state recorded in the UI.",
+    "category": "Safety controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /controls"
+      },
+      {
+        "type": "action",
+        "description": "Set a sending halt with a reason"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify sending is halted"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the halt reason is recorded"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC004",
+    "title": "Import contacts from a spreadsheet file and review intake results",
+    "description": "An operator can choose a spreadsheet file, submit it, and review the resulting intake summary counts.",
+    "category": "Contact intake",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /import"
+      },
+      {
+        "type": "action",
+        "description": "Choose a valid spreadsheet file for import"
+      },
+      {
+        "type": "action",
+        "description": "Submit the import"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an intake summary is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify imported, duplicate, suppressed, or quarantined counts are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC005",
+    "title": "Navigate from dashboard to safety controls",
+    "description": "An operator can view dashboard status and reach the safety controls page from the dashboard.",
+    "category": "Dashboard navigation and status",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify campaign, draft, contact, and safety status is displayed"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation link to the safety controls page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the current safety control state is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC006",
+    "title": "View the audit chain for an outreach record from a campaign",
+    "description": "A user can open an outreach record from a campaign and inspect its immutable audit history.",
+    "category": "Outreach audit chain",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /campaigns"
+      },
+      {
+        "type": "action",
+        "description": "Open an existing campaign with outreach records"
+      },
+      {
+        "type": "action",
+        "description": "Open an outreach record from the campaign"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the outreach audit chain is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify delivery events and audit metadata are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC007",
+    "title": "Create a sealed batch from selected contacts",
+    "description": "A campaign manager can open a campaign, select contacts, create a sealed batch, and see the batch recorded on the campaign.",
+    "category": "Campaign lifecycle",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /campaigns"
+      },
+      {
+        "type": "action",
+        "description": "Open a campaign detail page"
+      },
+      {
+        "type": "action",
+        "description": "Select contacts for a batch"
+      },
+      {
+        "type": "action",
+        "description": "Create the batch"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the batch is recorded on the campaign"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC008",
+    "title": "Approve a draft and record the decision",
+    "description": "A reviewer can approve a draft from its detail page and see the approval recorded in the UI.",
+    "category": "Draft review",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /drafts"
+      },
+      {
+        "type": "action",
+        "description": "Open a draft for review"
+      },
+      {
+        "type": "action",
+        "description": "Approve the draft"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an approval confirmation is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the draft shows an approved decision"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC009",
+    "title": "Resume sending after a halt",
+    "description": "An operator can resume sending from the controls page and see the system return to an active state.",
+    "category": "Safety controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /controls"
+      },
+      {
+        "type": "action",
+        "description": "Resume sending"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify sending is resumed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the active sending state is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC010",
+    "title": "Start a campaign preparation operation",
+    "description": "A campaign manager can start a preparation or campaign action from a campaign detail page and see the operation created.",
+    "category": "Campaign lifecycle",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /campaigns"
+      },
+      {
+        "type": "action",
+        "description": "Open a campaign detail page"
+      },
+      {
+        "type": "action",
+        "description": "Start a preparation or campaign action"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an operation is created for the campaign"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC011",
+    "title": "Navigate from dashboard to import queue",
+    "description": "An operator can view dashboard status and reach the contact intake queue from the dashboard.",
+    "category": "Dashboard navigation and status",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify campaign, draft, contact, and safety status is displayed"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation link to the contact intake queue"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the contact intake page is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC012",
+    "title": "Reject a draft with a reason and record the decision",
+    "description": "A reviewer can reject a draft from its detail page, provide a reason, and see the rejection recorded in the UI.",
+    "category": "Draft review",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /drafts"
+      },
+      {
+        "type": "action",
+        "description": "Open a draft for review"
+      },
+      {
+        "type": "action",
+        "description": "Reject the draft"
+      },
+      {
+        "type": "action",
+        "description": "Fill in a rejection reason"
+      },
+      {
+        "type": "action",
+        "description": "Submit the rejection decision"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a rejection confirmation is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the draft shows a rejected decision"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC013",
+    "title": "Open an outreach audit chain from a campaign",
+    "description": "A campaign manager can open an outreach audit chain from a campaign and review the immutable outreach record.",
+    "category": "Campaign lifecycle",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /campaigns"
+      },
+      {
+        "type": "action",
+        "description": "Open a campaign detail page"
+      },
+      {
+        "type": "action",
+        "description": "Open an outreach audit chain"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an immutable outreach record is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC014",
+    "title": "Navigate from dashboard to campaigns list",
+    "description": "An operator can view dashboard status and reach the campaign queue from the dashboard.",
+    "category": "Dashboard navigation and status",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify campaign, draft, contact, and safety status is displayed"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation link to the campaign list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the campaign list is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC015",
+    "title": "Register a document for synchronization",
+    "description": "This verifies that an operator can register a source document and see it appear in the synchronization list.",
+    "category": "Document synchronization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /sync"
+      },
+      {
+        "type": "action",
+        "description": "Register a document with valid source metadata"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document appears in the synchronization list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document is available for synchronization"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC016",
+    "title": "Review outreach state details on the audit page",
+    "description": "A user can open the audit page for a specific outreach record and see the record's current state and related history.",
+    "category": "Outreach audit chain",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /outreach/[id]"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the outreach record state is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify approval or delivery history is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC017",
+    "title": "Resolve a paused thread",
+    "description": "An operator can resolve a paused thread from the controls page and see it cleared from the blocked work list.",
+    "category": "Safety controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /controls"
+      },
+      {
+        "type": "action",
+        "description": "Resolve a paused thread"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the paused thread is cleared"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the blocked work list updates"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC018",
+    "title": "Replay a dead-letter item",
+    "description": "An operator can replay a dead-letter item from the controls page and see it return to the processing queue.",
+    "category": "Safety controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /controls"
+      },
+      {
+        "type": "action",
+        "description": "Replay a dead-letter item"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dead-letter item is re-queued"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dead-letter list updates"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC019",
+    "title": "Navigate from dashboard to drafts queue",
+    "description": "An operator can view dashboard status and reach the queued drafts review queue from the dashboard.",
+    "category": "Dashboard navigation and status",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify campaign, draft, contact, and safety status is displayed"
+      },
+      {
+        "type": "action",
+        "description": "Click the navigation link to the drafts queue"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the drafts queue is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC020",
+    "title": "Verify a claim and see the status update",
+    "description": "A reviewer can verify a claim from the claims queue and see the claim status change in the UI.",
+    "category": "Claim governance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /claims"
+      },
+      {
+        "type": "action",
+        "description": "Open a claim for review"
+      },
+      {
+        "type": "action",
+        "description": "Verify the claim"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a verification confirmation is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the claim shows a verified status"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC021",
+    "title": "Run synchronization for a registered document",
+    "description": "This verifies that an operator can start synchronization for a registered document and see the run status update.",
+    "category": "Document synchronization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /sync"
+      },
+      {
+        "type": "action",
+        "description": "Register a document with valid source metadata"
+      },
+      {
+        "type": "action",
+        "description": "Start synchronization for the newly registered document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify synchronization results are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document shows an updated synchronization state"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC022",
+    "title": "Resolve a synchronization conflict",
+    "description": "This verifies that an operator can inspect a detected conflict, choose a resolution, and submit it successfully.",
+    "category": "Document synchronization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /sync"
+      },
+      {
+        "type": "action",
+        "description": "Register a document with valid source metadata"
+      },
+      {
+        "type": "action",
+        "description": "Start synchronization for the newly registered document"
+      },
+      {
+        "type": "action",
+        "description": "Inspect the conflict list for the document"
+      },
+      {
+        "type": "action",
+        "description": "Choose a conflict resolution"
+      },
+      {
+        "type": "action",
+        "description": "Submit the conflict resolution"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the conflict is no longer unresolved"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated synchronization state is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC023",
+    "title": "Inspect approval evidence in the audit chain",
+    "description": "A user can view the audit page for an outreach record and confirm that approval evidence or decision history is visible when present.",
+    "category": "Outreach audit chain",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /outreach/[id]"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify approval history is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify audit metadata is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC024",
+    "title": "Reject a claim and see the status update",
+    "description": "A reviewer can reject a claim from the claims queue and see the claim status change in the UI.",
+    "category": "Claim governance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /claims"
+      },
+      {
+        "type": "action",
+        "description": "Open a claim for review"
+      },
+      {
+        "type": "action",
+        "description": "Reject the claim"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a rejection confirmation is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the claim shows a rejected status"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC025",
+    "title": "View queued drafts and open a draft for review",
+    "description": "A reviewer can browse the draft queue and open a draft detail page to inspect its content and metadata.",
+    "category": "Draft review",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /drafts"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify queued drafts are displayed"
+      },
+      {
+        "type": "action",
+        "description": "Open a draft for review"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the draft detail view shows the draft subject, body, claims, and approval metadata"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC026",
+    "title": "Create a sending identity",
+    "description": "This verifies that a campaign manager can create a sending identity and see it saved in settings.",
+    "category": "Integration and sending settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /settings"
+      },
+      {
+        "type": "action",
+        "description": "Create a sending identity with valid details"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the sending identity appears in the saved identities list"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the new identity is available for use"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC027",
+    "title": "View claim statuses and open a claim for review",
+    "description": "A reviewer can browse the claims queue and inspect an individual claim's verification status and evidence context.",
+    "category": "Claim governance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /claims"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify claims are displayed with verification status"
+      },
+      {
+        "type": "action",
+        "description": "Open a claim for review"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the claim detail view shows the claim status and evidence links"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC028",
+    "title": "Inspect provider delivery events in the audit chain",
+    "description": "A user can view the audit page for an outreach record and confirm that delivery-related events are visible when present.",
+    "category": "Outreach audit chain",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /outreach/[id]"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify delivery events are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the immutable audit history is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC029",
+    "title": "Reconcile a recovery run",
+    "description": "This verifies that an operator can reconcile a recovery run and see its status updated.",
+    "category": "Operational recovery and retention",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /ops"
+      },
+      {
+        "type": "action",
+        "description": "Open a recovery run"
+      },
+      {
+        "type": "action",
+        "description": "Reconcile the recovery run"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the recovery run shows a reconciled state"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated run details are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC030",
+    "title": "Confirm a recovery run",
+    "description": "This verifies that an operator can confirm a recovery run and see the confirmation reflected in the UI.",
+    "category": "Operational recovery and retention",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /ops"
+      },
+      {
+        "type": "action",
+        "description": "Open a recovery run"
+      },
+      {
+        "type": "action",
+        "description": "Confirm the recovery run"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the recovery run shows a confirmed state"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the confirmation is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC031",
+    "title": "Update a sending identity",
+    "description": "This verifies that a campaign manager can update an existing sending identity and see the saved changes reflected.",
+    "category": "Integration and sending settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /settings"
+      },
+      {
+        "type": "action",
+        "description": "Create a sending identity with valid details"
+      },
+      {
+        "type": "action",
+        "description": "Open the saved sending identity for editing"
+      },
+      {
+        "type": "action",
+        "description": "Update the sending identity details"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the updated sending identity is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the changes are saved"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC032",
+    "title": "Import claims and add evidence links",
+    "description": "A reviewer can import structured claims and attach or update evidence links for the imported records.",
+    "category": "Claim governance",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /claims"
+      },
+      {
+        "type": "action",
+        "description": "Import claims from structured input"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the imported claims are added to the queue"
+      },
+      {
+        "type": "action",
+        "description": "Add or update evidence links for an imported claim"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the claim record shows the updated evidence links"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC033",
+    "title": "Resume a recovery run",
+    "description": "This verifies that an operator can resume a recovery run and see it return to an active state.",
+    "category": "Operational recovery and retention",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /ops"
+      },
+      {
+        "type": "action",
+        "description": "Open a recovery run"
+      },
+      {
+        "type": "action",
+        "description": "Resume the recovery run"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the recovery run shows a resumed state"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the run is active again"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC034",
+    "title": "Review the full record history for an outreach item",
+    "description": "A user can open an outreach record and verify that the audit page presents the complete history for that record.",
+    "category": "Outreach audit chain",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /outreach/[id]"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the record history is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify audit metadata is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC035",
+    "title": "Cancel a campaign operation",
+    "description": "A campaign manager can cancel an in-progress campaign operation from the campaign detail page and see it move to canceled state.",
+    "category": "Campaign lifecycle",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /campaigns"
+      },
+      {
+        "type": "action",
+        "description": "Open a campaign detail page"
+      },
+      {
+        "type": "action",
+        "description": "Cancel a campaign operation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the operation is shown as canceled"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC036",
+    "title": "View the current sending halt state and blocked work",
+    "description": "An operator can inspect the controls page to understand whether sending is currently halted and what work is blocked.",
+    "category": "Safety controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /controls"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the current halt state is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify blocked work is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC037",
+    "title": "Configure the active sheet binding",
+    "description": "This verifies that a user can set the active sheet binding and see the binding updated in settings.",
+    "category": "Integration and sending settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /settings"
+      },
+      {
+        "type": "action",
+        "description": "Configure the active sheet binding"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the sheet binding is updated"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the active binding is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC038",
+    "title": "Retry a campaign operation",
+    "description": "A campaign manager can retry a failed or paused campaign operation from the campaign detail page and see it retried.",
+    "category": "Campaign lifecycle",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /campaigns"
+      },
+      {
+        "type": "action",
+        "description": "Open a campaign detail page"
+      },
+      {
+        "type": "action",
+        "description": "Retry a campaign operation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the operation is shown as retried"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC039",
+    "title": "Queue a retention run",
+    "description": "This verifies that an operator can queue retention processing and see it added to the operations workflow.",
+    "category": "Operational recovery and retention",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /ops"
+      },
+      {
+        "type": "action",
+        "description": "Queue a retention run"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify retention processing is queued"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the retention run appears in the operations view"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC040",
+    "title": "Filter the draft queue to find a subset of drafts",
+    "description": "A reviewer can use list filtering on the drafts page to narrow the queue and view the matching drafts.",
+    "category": "Draft review",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /drafts"
+      },
+      {
+        "type": "action",
+        "description": "Apply a draft queue filter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the draft list updates to show the filtered set"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the filtered draft results are displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC041",
+    "title": "Review operational recovery status",
+    "description": "This verifies that an operator can open the operations page and see the current recovery and system status.",
+    "category": "Operational recovery and retention",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /ops"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify operational status cards are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify recovery status information is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC042",
+    "title": "Review conflicts without resolving them",
+    "description": "This verifies that an operator can inspect synchronization conflicts and continue reviewing the conflict list without submitting a resolution.",
+    "category": "Document synchronization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /sync"
+      },
+      {
+        "type": "action",
+        "description": "Register a document with valid source metadata"
+      },
+      {
+        "type": "action",
+        "description": "Start synchronization for the newly registered document"
+      },
+      {
+        "type": "action",
+        "description": "Inspect the conflict list for the document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the conflict list is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify unresolved conflicts remain visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC043",
+    "title": "Reject empty or invalid pasted input",
+    "description": "An operator sees validation feedback when attempting to submit empty or invalid pasted contact data.",
+    "category": "Contact intake",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /import"
+      },
+      {
+        "type": "action",
+        "description": "Leave the intake input empty"
+      },
+      {
+        "type": "action",
+        "description": "Submit the intake"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a validation error is visible"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC044",
+    "title": "Review Gmail connection setup",
+    "description": "This verifies that a user can start Gmail connection setup from settings and reach the connection flow screen.",
+    "category": "Integration and sending settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /settings"
+      },
+      {
+        "type": "action",
+        "description": "Start Gmail connection setup"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the Gmail connection flow is displayed"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC045",
+    "title": "Review Google Sheets connection setup",
+    "description": "This verifies that a user can start Google Sheets connection setup from settings and reach the connection flow screen.",
+    "category": "Integration and sending settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /settings"
+      },
+      {
+        "type": "action",
+        "description": "Start Google Sheets connection setup"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the Google Sheets connection flow is displayed"
+      }
+    ],
+    "priority": "Low"
+  }
+]

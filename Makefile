@@ -2,7 +2,7 @@ VENV := .venv
 PY := $(VENV)/bin/python
 COMPOSE_FILE := compose.yml
 
-.PHONY: bootstrap db-up db-down dev web test lint fmt typecheck migrate backup restore-drill
+.PHONY: bootstrap db-up db-down dev web test test-e2e lint fmt typecheck migrate backup restore-drill
 
 bootstrap:        ## one-time setup: venv, deps, docker db, keychain key, migrate
 	bash scripts/bootstrap.sh
@@ -21,6 +21,9 @@ web:              ## run the Next.js control-plane UI on :3000
 
 test:             ## run the test suite
 	$(VENV)/bin/pytest
+
+test-e2e: db-up   ## run serial browser regression tests against isolated automail_e2e
+	cd web && npm run test:e2e
 
 lint:             ## ruff lint + format check
 	$(VENV)/bin/ruff check . && $(VENV)/bin/ruff format --check .

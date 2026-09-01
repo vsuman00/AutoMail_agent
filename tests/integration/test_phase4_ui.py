@@ -6,7 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 from app.core.config import Settings
-from app.db.models import CandidateClaim, DraftClaimReference, MessageDraft
+from app.db.models import CandidateClaim, DeliveryEvent, DraftClaimReference, MessageDraft
 from app.main import create_app
 from app.workers.handlers import handle_draft_qa
 from app.workers.runner import run_once
@@ -135,3 +135,35 @@ async def test_metrics_endpoint_reports_qa_rates(api) -> None:
     body = resp.json()
     assert "qa_rejection_rate" in body
     assert body["drafts_total"] >= 0
+
+
+async def test_outreach_audit_returns_provider_delivery_events(
+    db, base, fernet, pepper, clock, api
+) -> None:
+    ctx = await advance_to_sendable(db, base, fernet, pepper, clock)
+    db.add(
+        DeliveryEvent(
+            outreach_id=ctx.outreach.id,
+            kind="provider_accepted",
+            provider="fake",
+            external_key="e2e-provider-accepted",
+            raw_ref="provider-event:test",
+            occurred_at=clock.now(),
+        )
+    )
+    await db.commit()
+
+    response = await api.get(f"/api/v1/outreach/{ctx.outreach.id}")
+
+    assert response.status_code == 200
+    assert response.json()["delivery_events"] == [
+        {
+            "id": response.json()["delivery_events"][0]["id"],
+            "outreach_id": str(ctx.outreach.id),
+            "kind": "provider_accepted",
+            "provider": "fake",
+            "external_key": "e2e-provider-accepted",
+            "raw_ref": "provider-event:test",
+            "occurred_at": clock.now().isoformat(),
+        }
+    ]

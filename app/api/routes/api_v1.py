@@ -459,8 +459,20 @@ async def outreach_audit(db: Db, outreach_id: uuid.UUID) -> dict[str, Any]:
         .scalars()
         .all()
     )
+    delivery_events = (
+        (
+            await db.execute(
+                select(DeliveryEvent)
+                .where(DeliveryEvent.outreach_id == outreach_id)
+                .order_by(DeliveryEvent.occurred_at, DeliveryEvent.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
     return {
         "outreach": json.outreach_json(outreach),
         "chain": [json.audit_event_json(e) for e in chain],
         "attempts": [json.send_attempt_json(a) for a in attempts],
+        "delivery_events": [json.delivery_event_json(event) for event in delivery_events],
     }

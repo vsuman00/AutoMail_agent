@@ -77,7 +77,7 @@ export default async function OpsPage({
 }) {
   const params = await searchParams;
   const data = await apiGet<OpsState>("/api/v1/ops");
-  const { metrics, alerts, recovery, checklist, runs, retention, retention_policy } = data;
+  const { metrics, alerts, recovery, checklist, missing, runs, retention, retention_policy } = data;
 
   return (
     <>
@@ -186,12 +186,12 @@ export default async function OpsPage({
                 ))}
               </ol>
               <div className="space-y-2 border-t border-zinc-800 pt-3">
-                {recovery.state === "pending" ? (
+                {recovery.state === "pending" && missing.length > 0 ? (
                   <form action={recoveryReconcileAction.bind(null, recovery.id)}>
                     <SubmitButton variant="ghost">Run reconciliation</SubmitButton>
                   </form>
                 ) : null}
-                {recovery.state === "reconciled" ? (
+                {recovery.state === "reconciled" || (recovery.state === "pending" && missing.length === 0) ? (
                   <>
                     <form
                       action={recoveryConfirmAction.bind(null, recovery.id)}
@@ -276,4 +276,3 @@ export default async function OpsPage({
     </>
   );
 }
-

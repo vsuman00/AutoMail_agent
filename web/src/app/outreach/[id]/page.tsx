@@ -15,12 +15,15 @@ import { ApiError, apiGet } from "@/lib/api";
 import { fmtDateTime, shortId } from "@/lib/format";
 import type { OutreachAuditPayload } from "@/lib/types";
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export default async function OutreachAuditPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (!UUID_PATTERN.test(id)) notFound();
   let data: OutreachAuditPayload;
   try {
     data = await apiGet<OutreachAuditPayload>(`/api/v1/outreach/${id}`);
@@ -28,7 +31,7 @@ export default async function OutreachAuditPage({
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
-  const { outreach, chain, attempts } = data;
+  const { outreach, chain, attempts, delivery_events: deliveryEvents } = data;
 
   return (
     <>
@@ -98,6 +101,41 @@ export default async function OutreachAuditPage({
           )}
         </Card>
       </div>
+
+      <Card title={`Provider delivery events (${deliveryEvents.length})`} className="mt-6">
+        {deliveryEvents.length === 0 ? (
+          <EmptyState title="No provider delivery events yet" />
+        ) : (
+          <table className={tableCls}>
+            <thead>
+              <tr>
+                <th className={thCls}>Event</th>
+                <th className={thCls}>Provider</th>
+                <th className={thCls}>External key</th>
+                <th className={thCls}>Reference</th>
+                <th className={thCls}>At</th>
+              </tr>
+            </thead>
+            <tbody>
+              {deliveryEvents.map((event) => (
+                <tr key={event.id} className={trCls}>
+                  <td className={tdCls}><StateBadge state={event.kind} /></td>
+                  <td className={tdCls}>{event.provider}</td>
+                  <td className={`${tdCls} font-mono text-xs text-zinc-400`}>
+                    {event.external_key}
+                  </td>
+                  <td className={`${tdCls} font-mono text-xs text-zinc-500`}>
+                    {event.raw_ref ?? "—"}
+                  </td>
+                  <td className={`${tdCls} text-zinc-500`}>
+                    {fmtDateTime(event.occurred_at)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
 
       <Card title={`Audit chain (${chain.length} events)`} className="mt-6">
         {chain.length === 0 ? (

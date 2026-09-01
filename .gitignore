@@ -27,3 +27,5 @@ graphify-out/
 web/node_modules/
 web/.next/
 web/.env*
+testsprite_tests/tmp/
+testsprite_tests/tmp/config.json

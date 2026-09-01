@@ -378,10 +378,21 @@ export interface SendAttempt {
   created_at: string | null;
 }
 
+export interface DeliveryEvent {
+  id: string;
+  outreach_id: string;
+  kind: string;
+  provider: string;
+  external_key: string;
+  raw_ref: string | null;
+  occurred_at: string | null;
+}
+
 export interface OutreachAuditPayload {
   outreach: Outreach;
   chain: AuditEvent[];
   attempts: SendAttempt[];
+  delivery_events: DeliveryEvent[];
 }
 
 export interface Health {

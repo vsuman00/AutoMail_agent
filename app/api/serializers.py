@@ -19,6 +19,7 @@ from app.db.models import (
     Contact,
     ConversationThread,
     DeadLetterItem,
+    DeliveryEvent,
     InboundMessage,
     MessageDraft,
     Outreach,
@@ -291,4 +292,16 @@ def send_attempt_json(attempt: SendAttempt) -> dict[str, Any]:
         "error_class": attempt.error_class,
         "gate_snapshot": attempt.gate_snapshot,
         "created_at": _iso(attempt.created_at),
+    }
+
+
+def delivery_event_json(event: DeliveryEvent) -> dict[str, Any]:
+    return {
+        "id": str(event.id),
+        "outreach_id": str(event.outreach_id),
+        "kind": event.kind,
+        "provider": event.provider,
+        "external_key": event.external_key,
+        "raw_ref": event.raw_ref,
+        "occurred_at": _iso(event.occurred_at),
     }
